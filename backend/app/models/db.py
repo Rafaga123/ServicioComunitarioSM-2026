@@ -215,11 +215,15 @@ class Secciones(EsquemaBase, table=True):
 
 
 class PeriodosLectivos(EsquemaBase, table=True):
-  """Periodo lectivo con el año de inicio y su estado activo."""
+  """Periodo lectivo de un nivel, con su año de inicio y su estado."""
   __tablename__ = "periodos_lectivos"
+  __table_args__ = (
+    Index("uq_periodos_anio_nivel", "anio", "nivel", unique=True),
+  )
   id: int | None = Field(default=None, primary_key=True)
   anio: int = Field(index=True)
-  # Solo un periodo puede estar activo; `cerrado` es terminal y lo escribe el cierre.
+  nivel: en.NivelEducativo = Field(default=en.NivelEducativo.escuela, index=True)
+  # Solo un periodo por nivel puede estar activo; `cerrado` es terminal.
   activo: bool = Field(default=False, index=True)
   cerrado: bool = Field(default=False, index=True)
   fecha_cierre: NaiveDatetime | None = Field(default=None)

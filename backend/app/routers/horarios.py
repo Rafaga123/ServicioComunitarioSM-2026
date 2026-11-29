@@ -279,7 +279,7 @@ def listar_horarios(
   consulta = consulta.join(BloquesHorarios, Horarios.id_bloque == BloquesHorarios.id)
 
   nivel = resolver_nivel(usuario_actual, nivel)
-  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo)
+  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo, nivel)
   if nivel is not None:
     consulta = consulta.where(Grados.nivel == nivel)
   if id_seccion is not None:

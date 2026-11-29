@@ -198,7 +198,7 @@ def listar_secciones(
   consulta = consulta.join(Grados, Secciones.id_grado == Grados.id)
 
   nivel = resolver_nivel(usuario_actual, nivel)
-  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo)
+  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo, nivel)
   if nivel is not None:
     consulta = consulta.where(Grados.nivel == nivel)
   if id_grado is not None:

@@ -135,16 +135,19 @@ def _validar_grado_liceo(session: Session, id_grado: int) -> Grados:
 
 
 def _validar_periodo(session: Session, periodo_lectivo: int) -> PeriodosLectivos:
+  # Las asignaturas son de Liceo: el periodo de Escuela con el mismo año no
+  # sirve para crearlas ni para modificarlas.
   periodo = session.exec(
     select(PeriodosLectivos).where(
       PeriodosLectivos.anio == periodo_lectivo,
+      PeriodosLectivos.nivel == NivelEducativo.liceo,
       PeriodosLectivos.fecha_eliminacion.is_(None),
     )
   ).first()
   if not periodo or periodo.cerrado:
     raise HTTPException(
       status_code=status.HTTP_400_BAD_REQUEST,
-      detail="El periodo lectivo no existe o está cerrado",
+      detail="El periodo lectivo de liceo no existe o está cerrado",
     )
 
   return periodo
@@ -154,6 +157,7 @@ def _obtener_periodo_activo(session: Session) -> PeriodosLectivos:
   periodo = session.exec(
     select(PeriodosLectivos).where(
       PeriodosLectivos.activo,
+      PeriodosLectivos.nivel == NivelEducativo.liceo,
       PeriodosLectivos.fecha_eliminacion.is_(None),
     )
   ).first()
@@ -224,7 +228,7 @@ def listar_asignaturas(
   consulta = consulta.join(Grados, Asignaturas.id_grado == Grados.id)
 
   nivel = resolver_nivel(usuario_actual, nivel)
-  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo)
+  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo, nivel)
   if nivel is not None:
     consulta = consulta.where(Grados.nivel == nivel)
   if id_grado is not None:

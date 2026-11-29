@@ -481,6 +481,7 @@ class PeticionPeriodoLectivo(SQLModel):
   """Datos visibles de un periodo lectivo."""
   id: int | None = None
   anio: int = Field(ge=2000)
+  nivel: en.NivelEducativo
   activo: bool = False
   cerrado: bool = False
 
@@ -488,6 +489,7 @@ class PeticionPeriodoLectivo(SQLModel):
 class CrearPeriodoLectivo(SQLModel):
   """Datos para crear un periodo lectivo."""
   anio: int = Field(ge=2000)
+  nivel: en.NivelEducativo
   activo: bool = False
 
 
@@ -598,20 +600,27 @@ class PeticionReporte(SQLModel):
 
 
 class SolicitudCierreAnio(SQLModel):
-  """Parámetros solicitados para ejecutar el cierre de año."""
+  """Parámetros solicitados para ejecutar el cierre de un nivel.
+
+  Si no se envía `periodo_siguiente`, el backend usa `periodo_actual + 1`.
+  """
   periodo_actual: int = Field(ge=2000)
-  periodo_siguiente: int = Field(ge=2000)
+  periodo_siguiente: int | None = Field(default=None, ge=2000)
 
 
 class PeticionCierreAnio(SQLModel):
   """Resultado del cierre de año ejecutado."""
+  nivel: en.NivelEducativo
   periodo_cerrado: int
   periodo_activado: int
-  documentos_generados: int
+  # Los PDFs ya no se generan en el cierre: se piden bajo demanda en Listados.
+  documentos_generados: int = 0
   estudiantes_promovidos: int
   egresados: int
   secciones_creadas: int
   asignaturas_creadas: int
+  estudiantes_que_entran_desde_otro_nivel: int = 0
+  advertencias: list[str] = []
 
 
 class SolicitudListado(SQLModel):

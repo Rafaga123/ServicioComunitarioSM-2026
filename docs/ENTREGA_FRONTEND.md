@@ -74,13 +74,15 @@ Todos los registros con `fecha_eliminacion` son listados/obtenidos solo si `fech
 
 | Rol | Permisos globales |
 |---|---|
-| `ADMINISTRADOR` | Todo (catálogos, CRUD, pases/reportes, listados, cierre de año, usuarios, permisos) |
-| `COORDINADOR` / `SECRETARIA` | Están limitados a su `nivel`; requieren `nivel` asignado (400/403 si no lo tienen). Sólo pueden operar dentro de pases, reportes, estudiantes, secciones, docentes, asignaturas, horarios (solo lectura), resumen, listados (generar). |
+| `ADMINISTRADOR` | Gestión, usuarios, auditorías y cierres de ambos niveles. **Sin pases ni reportes** (devuelve `403`). |
+| `COORDINADOR` académico | CRUD de gestión de su nivel, reportes de ambos tipos de su nivel, cierre de su nivel. **Sin pases**. |
+| `COORDINADOR` conductual | **Solo reportes** de su nivel (búsqueda de apoyo disponible). Sin gestión ni pases. |
+| `SECRETARIA` | Pases de su nivel y gestión en **solo lectura/exportación de listados**. Sin reportes ni escrituras. |
 
-- Roles asignables desde API: `COORDINADOR`, `SECRETARIA` (no se asignan `ADMINISTRADOR` por CRUD).
-- Niveles: `ESCUELA`, `LICEO`. Grados: 1–6 → `ESCUELA`, 7–11 → `LICEO`.
-- `GET /api/gestion/periodos`, `POST /api/gestion/periodos`, `PATCH /api/gestion/periodos/{id}` → **admin**. `GET /api/gestion/periodos/activo` → personal autenticado (devuelve `null` si no hay periodo activo).
-- `POST /api/gestion/cerrar-anio` → **admin**.
+- Roles asignables desde API: `COORDINADOR`, `SECRETARIA` (no se asignan `ADMINISTRADOR` por CRUD). El coordinador requiere además `especialidad: ACADEMICO|CONDUCTUAL`; no hay roles nuevos ni perfiles dobles.
+- Niveles: `ESCUELA`, `LICEO`. Grados: 1–6 → `ESCUELA`, 7–11 → `LICEO`. El administrador no tiene nivel y puede filtrar con `?nivel=...`.
+- `GET /api/gestion/periodos`, `POST /api/gestion/periodos`, `PATCH /api/gestion/periodos/{id}` → **admin**. `GET /api/gestion/periodos/activo` → lectura de gestión (devuelve el activo **del nivel del operador**, o `null`).
+- Cierres: `POST /api/gestion/cerrar-anio/escuela` y `/liceo` → admin o coordinador académico **de ese nivel**. El nivel ajeno devuelve `403`.
 - `GET /api/gestion/resumen` → personal autenticado (filtra por nivel).
 - `GET /api/usuarios/`, POST/PUT/DELETE `/api/usuarios/{id}`, `POST /api/usuarios/{id}/transferir-admin` → **admin**. `PUT /api/usuarios/me/clave` → cualquier autenticado (solo cambia su propia clave).
 - `GET /api/listados/documentos` → personal autenticado con filtro por nivel; `GET /api/listados/documentos/paquete` → **admin**; `POST /api/listados/{tipo}` → personal autenticado.
@@ -252,15 +254,17 @@ Recomendación de campos: `PeticionHorario` devuelve los nombres interpolados (`
 
 ### 3.10 Períodos lectivos (gestión)
 
-- `GET /api/gestion/periodos` (admin) → `[PeticionPeriodoLectivo]` (`{ id, anio, activo, cerrado }`), orden desc por anio.
-- `GET /api/gestion/periodos/activo` (personal autenticado) → `PeticionPeriodoLectivo | null` (null si no hay periodo activo).
-- `POST /api/gestion/periodos` (admin) — body `CrearPeriodoLectivo = { anio (≥2000), activo: bool }` → `201 PeticionPeriodoLectivo`. 400 si ya existe año. Al activar, desactiva los otros periodos activos. `cerrado` siempre false al crear.
+- `GET /api/gestion/periodos?nivel=ESCUELA|LICEO` (admin) → `[PeticionPeriodoLectivo]`, orden desc por anio. El filtro es opcional.
+- `GET /api/gestion/periodos/activo?nivel=...` (lectura de gestión) → `PeticionPeriodoLectivo | null` del nivel del operador. Admin puede elegir nivel; coord./secretaría quedan atados al suyo (`403` si fuerzan otro).
+- `POST /api/gestion/periodos` (admin) — body `CrearPeriodoLectivo = { anio (≥2000), nivel: ESCUELA|LICEO, activo: bool }` → `201 PeticionPeriodoLectivo`. 400 si ya existe ese año **en ese nivel**. Al activar, desactiva los otros periodos activos **del mismo nivel**. `cerrado` siempre false al crear.
 - `PATCH /api/gestion/periodos/{id}` (admin) — body `ActualizarPeriodoLectivo = { activo?: bool, cerrado?: bool }` → `200 PeticionPeriodoLectivo`.
-  - Activar (`activo=true`): desactiva los otros activos y desactiva `cerrado`.
-  - Rechaza `cerrado=true` (400: solo `POST /api/gestion/cerrar-anio` cierra periodos).
+  - Activar (`activo=true`): desactiva los otros activos del mismo nivel.
+  - Rechaza `cerrado=true` (400: solo las rutas de cierre por nivel cierran periodos).
   - Rechaza activar un periodo cerrado (400).
 
-PeticionPeriodoLectivo = `{ id: int|null, anio: int (≥2000), activo: bool, cerrado: bool }`
+PeticionPeriodoLectivo = `{ id: int|null, anio: int (≥2000), nivel: ESCUELA|LICEO, activo: bool, cerrado: bool }`
+
+Puede haber un periodo activo de ESCUELA y otro de LICEO al mismo tiempo. Los listados y el resumen resuelven el periodo por defecto dentro del nivel del operador; en Promoción, mostrar `periodo_lectivo` (ya viene en `PeticionEstudiante`).
 
 
 
@@ -276,37 +280,45 @@ Parámetros: `nivel` (opcional; admin puede pedir ambos niveles, personal restri
 
 ---
 
-### 3.12 Cierre de año (admin)
+### 3.12 Cierre de año por nivel
 
-> **Estado para esta entrega: fuera de alcance.** El endpoint existe, está implementado y documentado, pero el frontend no expone ruta ni menú y **no debe ejecutarse sobre la BD institucional** en esta entrega. Si se habilita más adelante, ante `409` recargar `GET /api/gestion/periodos` sin reintentar el cierre.
+> **Estado para esta entrega: fuera de alcance en la UI.** Las rutas existen y están probadas, pero el frontend no expone ruta ni menú y **no deben ejecutarse sobre la BD institucional** en esta entrega. Ante `409`, recargar `GET /api/gestion/periodos` y **no reintentar**.
 
-**`POST /api/gestion/cerrar-anio`** — body `SolicitudCierreAnio = { periodo_actual: int (≥2000), periodo_siguiente: int (≥2000) }` → `200 PeticionCierreAnio`.
+Dos rutas independientes:
+
+- **`POST /api/gestion/cerrar-anio/escuela`** — admin o coordinador académico de ESCUELA.
+- **`POST /api/gestion/cerrar-anio/liceo`** — admin o coordinador académico de LICEO.
+
+Body `SolicitudCierreAnio = { periodo_actual: int (≥2000), periodo_siguiente?: int (≥2000) }` → `200 PeticionCierreAnio`. Si omitís `periodo_siguiente`, se usa `periodo_actual + 1`.
 
 ```json
 PeticionCierreAnio = {
-  "periodo_cerrado": int,
-  "periodo_activado": int,
-  "documentos_generados": int,
-  "estudiantes_promovidos": int,
-  "egresados": int,
-  "secciones_creadas": int,
-  "asignaturas_creadas": int
+  "nivel": "ESCUELA",
+  "periodo_cerrado": 2026,
+  "periodo_activado": 2027,
+  "documentos_generados": 0,
+  "estudiantes_promovidos": 2,
+  "egresados": 0,
+  "secciones_creadas": 4,
+  "asignaturas_creadas": 0,
+  "estudiantes_que_entran_desde_otro_nivel": 1,
+  "advertencias": []
 }
 ```
 
 Errores (los códigos de negocio están declarados en OpenAPI; `422` es la validación automática del body):
-- `400`: el periodo actual debe estar **activo** y no cerrado; `periodo_siguiente` debe ser > `periodo_actual`; si el periodo siguiente ya existe cerrado o con secciones se rechaza; si falta un grado destino en el catálogo se devuelve `No existe el grado destino X en el catálogo de grados`.
-- `404`: `Periodo lectivo no encontrado` si no existe `periodo_actual`. Si no existe `periodo_siguiente`, se crea automáticamente (activo, sin secciones).
-- `409`: si dos administradores cierran el mismo periodo a la vez, el segundo recibe `El periodo ya fue cerrado por otra solicitud`. No reintentar el cierre; recargar `GET /api/gestion/periodos`.
-- `500`: `No se encontró la sección destino para promover un estudiante` si el catálogo de grados/secciones está inconsistente.
+- `400`: el periodo actual debe estar activo y abierto; `periodo_siguiente` debe ser > `periodo_actual` y no estar cerrado; si falta un grado destino se devuelve `No existe el grado destino X en el catálogo de grados`.
+- `403`: coordinador académico que intenta cerrar **el nivel ajeno**; también conductual y secretaría en ambas rutas.
+- `404`: `Periodo lectivo no encontrado`. El periodo siguiente se crea si falta.
+- `409`: otra solicitud cerró el mismo nivel primero. Recargar periodos; no reintentar.
+- `500`: no se encontró la sección destino para promover un estudiante.
 
 Efectos (orden):
-1. Genera y guarda PDFs por **sección activa** del periodo actual: nóminas y representantes para todas las secciones; horarios solo para las de LICEO. También genera el listado general de docentes por nivel. Los PDFs se preparan en staging y se mueven al destino solo si toda la operación tiene éxito; si falla, se revierten. Se registran en `DocumentosGenerados` (`GET /api/listados/documentos`). `documentos_generados` cuenta solo los PDFs movidos: con `REUTILIZAR_DOCUMENTOS_IGUALES=True`, los documentos cuya firma ya existe se reutilizan y no se cuentan ni se registran de nuevo.
-2. Traspaso de estudiantes activos: 6to Grado → 1er Año; grados intermedios → siguiente grado; 5to Año → egreso (`fecha_egreso`).
-3. Crea en el periodo siguiente las combinaciones grado+letra que existían **y las de grado+1 hacia las que se promueve** (`secciones_creadas` incluye ambas), sin docentes titulares; copia los nombres de asignaturas de liceo del periodo actual, sin docentes.
-4. Cierra el periodo actual (`cerrado=true`) y desactiva otro activo; activa el periodo siguiente.
-
-Recomendación: mostrar un summary post-cierre con los 7 campos.
+1. **No se generan PDFs**: `documentos_generados` siempre es `0`. No hay modal de resumen posterior al cierre; los PDFs se piden bajo demanda desde `/api/listados`.
+2. Traspaso de estudiantes activos del nivel: 6to Grado → 1er Año de Liceo (en el cierre de Escuela); grados intermedios → siguiente grado; 5to Año → egreso (`fecha_egreso`, en el cierre de Liceo).
+3. Crea/reutiliza las combinaciones grado+letra del año siguiente y las de grado+1 hacia las que se promueve (`secciones_creadas` cuenta solo las creadas), sin titulares. Si el otro nivel ya cerró, sus secciones se reutilizan en vez de duplicarse, en cualquier orden.
+4. Cierra el periodo del nivel y activa el siguiente **solo de ese nivel**. El otro nivel sigue operando normalmente.
+5. El cierre de Escuela también crea el periodo de Liceo del año siguiente (inactivo) si falta; el de Liceo clona las asignaturas del año siguiente.
 
 ---
 
@@ -332,16 +344,27 @@ Recomendación de campos: `archivo_tamano` en bytes; `archivo_url` solo legible 
 
 ### 3.14 Reportes
 
-`PeticionReporte = { id, id_estudiante, id_usuario, id_docente?, id_asignatura?, articulo, reglamento, incidencia, defensa, nivel_gravedad, categoria, fecha, periodo_lectivo?, archivo_url?, archivo_nombre?, archivo_mime?, archivo_tamano?, archivo_hash?, archivo_subido_por?, archivo_fecha?, estudiante?, cedula_estudiantil?, nivel?, usuario?, docente?, asignatura? }`
+`PeticionReporte = { id, id_estudiante, id_usuario, id_docente?, id_asignatura?, articulo?, reglamento?, articulo_numero?, articulo_texto?, incidencia, defensa, nivel_gravedad, categoria, fecha, periodo_lectivo?, archivo_url?, archivo_nombre?, archivo_mime?, archivo_tamano?, archivo_hash?, archivo_subido_por?, archivo_fecha?, estudiante?, cedula_estudiantil?, nivel?, usuario?, docente?, asignatura? }`
+
+**Acceso:** solo coordinadores. Admin y secretaría reciben `403` en todos los endpoints de reportes (incluidos PDF y adjuntos). Los coordinadores están atados a su nivel.
 
 - `GET /api/reportes/` → paginado; filtros `id_estudiante`, `id_seccion`, `id_docente`, `anio`, `mes` (1-12), `periodo_lectivo`, `categoria: CONDUCTUAL|ACADEMICO`, `nivel_gravedad: LEVE|GRAVE`, `nivel`; orden `fecha desc`.
 - `GET /api/reportes/{id}` → `PeticionReporte`.
 - `GET /api/reportes/{id}/pdf` → `application/pdf` con `Content-Disposition: attachment; filename="reporte-{id}.pdf"`. Mismo formato básico provisional que el PDF de pases (campo/detalle + membrete); el diseño se ajustará después sin cambiar ruta ni MIME. `404` si el reporte no existe; `403` si es de otro nivel. Registra auditoría `GENERAR` en `REPORTES`. Es el endpoint que habilita el botón "Exportar PDF" de `ReporteFicha.vue`. La exportación se mantiene; el **adjunto PDF opcional** ya está soportado en `POST /api/reportes/{id}/archivo` (ver §4).
-- `POST /api/reportes/` — body `CrearReporte = { id_estudiante, id_docente?, id_asignatura?, articulo: int (≥1), reglamento: LOPNNA|LOE|CBV|NC, incidencia: str, defensa: str, nivel_gravedad?: LEVE|GRAVE (defecto LEVE), categoria: CONDUCTUAL|ACADEMICO, fecha: datetime }` → `201 PeticionReporte`. No acepta `archivo_url`.
-  - `id_asignatura` es opcional y registra la materia durante la incidencia: debe estar activa y ser del grado del estudiante. Si además se envía `id_docente`, debe estar vinculado a esa asignatura. El frontend actual puede seguir enviando solo `id_docente`; el campo nuevo es retrocompatible.
-- `PUT /api/reportes/{id}` — body `ActualizarReporte = { id_docente?, id_asignatura?, articulo?, reglamento?, incidencia?, defensa?, nivel_gravedad?, categoria?, fecha? }` → `200 PeticionReporte`. Tampoco acepta `archivo_url`. Enviar `id_asignatura: null` lo desvincula.
+- `POST /api/reportes/` — body `CrearReporte = { id_estudiante, id_docente?, id_asignatura?, articulo?: int (≥1), reglamento?: LOPNNA|LOE|CBV|NC, incidencia: str, defensa: str, nivel_gravedad: LEVE|GRAVE (obligatorio), categoria: CONDUCTUAL|ACADEMICO, fecha: datetime }` → `201 PeticionReporte`. No acepta `archivo_url`.
+  - **Conductual**: exige `articulo` (el **`id` del catálogo**, no el número impreso) y `reglamento`; `nivel_gravedad` debe coincidir con la del artículo (`400` si no).
+  - **Académico**: **no** enviar `articulo` ni `reglamento` (si se envían, `422`); sí exige `defensa` y `nivel_gravedad`.
+  - `id_asignatura` es opcional y registra la materia durante la incidencia: debe estar activa y ser del grado del estudiante. Si además se envía `id_docente`, debe estar vinculado a esa asignatura.
+- `PUT /api/reportes/{id}` — body `ActualizarReporte = { id_docente?, id_asignatura?, articulo?, reglamento?, incidencia?, defensa?, nivel_gravedad?, categoria?, fecha? }` → `200 PeticionReporte`. Tampoco acepta `archivo_url`. Enviar `id_asignatura: null` lo desvincula. Pasar de `CONDUCTUAL` a `ACADEMICO` limpia reglamento/artículo automáticamente; el sentido inverso requiere enviar ambos.
 - `DELETE /api/reportes/{id}` → `204`.
 - **Adjuntos (reportes)**: idénticos a pases (`POST/GET/DELETE /api/reportes/{id}/archivo`).
+
+### 3.14bis Catálogos (artículos)
+
+- `GET /api/catalogos/articulos` → `[{ id, numero, texto, gravedad }]` (52 artículos). Acceso: **cualquier autenticado**, incluido el coordinador conductual que no ve gestión.
+- `numero` es texto: hay filas combinadas (`36 y 37`, `71 y 75`) y el `68` aparece dos veces, LEVE y GRAVE. El `option value` del select conductual debe ser `id`.
+- No hay selections de reglamento en el catálogo: `reglamento` sigue siendo un select fijo (`LOPNNA|LOE|CBV|NC`). La gravedad se puede precargar desde `articulo.gravedad`.
+- La ficha y el PDF muestran `articulo_numero` y `articulo_texto`, que el backend deriva del catálogo; el frontend no necesita cruzar datos.
 
 ---
 

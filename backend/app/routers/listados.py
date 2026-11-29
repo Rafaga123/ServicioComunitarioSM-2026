@@ -60,14 +60,17 @@ requerir_admin = requerir_roles(RolesUsuario.administrador)
 
 
 def _validar_periodo_lectivo(
-  session: Session, periodo_lectivo: int
+  session: Session,
+  periodo_lectivo: int,
+  nivel: NivelEducativo | None = None,
 ) -> PeriodosLectivos:
-  periodo = session.exec(
-    select(PeriodosLectivos).where(
-      PeriodosLectivos.anio == periodo_lectivo,
-      PeriodosLectivos.fecha_eliminacion.is_(None),
-    )
-  ).first()
+  consulta = select(PeriodosLectivos).where(
+    PeriodosLectivos.anio == periodo_lectivo,
+    PeriodosLectivos.fecha_eliminacion.is_(None),
+  )
+  if nivel is not None:
+    consulta = consulta.where(PeriodosLectivos.nivel == nivel)
+  periodo = session.exec(consulta).first()
   if not periodo:
     raise HTTPException(404, "Periodo lectivo no encontrado")
   return periodo
@@ -125,11 +128,11 @@ def _resolver_filtros(
     nivel = nivel or grado.nivel
 
   if periodo is None:
-    periodo = periodo_lectivo_efectivo(session, None)
+    periodo = periodo_lectivo_efectivo(session, None, nivel)
   if periodo is None:
     raise HTTPException(400, "Indica periodo_lectivo")
 
-  periodo_obj = _validar_periodo_lectivo(session, periodo)
+  periodo_obj = _validar_periodo_lectivo(session, periodo, nivel)
   if nivel is None:
     raise HTTPException(400, "Necesita indicar nivel para listados generales")
 
@@ -274,7 +277,7 @@ def listar_documentos(
     DocumentosGenerados.fecha_eliminacion.is_(None)
   )
   nivel = resolver_nivel(usuario_actual, nivel)
-  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo)
+  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo, nivel)
   if tipo is not None:
     consulta = consulta.where(DocumentosGenerados.tipo == tipo)
   if periodo_lectivo is not None:
