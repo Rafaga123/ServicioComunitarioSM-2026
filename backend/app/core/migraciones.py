@@ -83,6 +83,29 @@ def _agregar_columna(
     conn.execute(text(ddl))
 
 
+def _crear_tipo_especialidad(engine: Engine) -> None:
+  """Crea el enum de especialidad solo en PostgreSQL y si no existe."""
+  if not _es_postgres(engine):
+    return
+
+  with engine.begin() as conn:
+    conn.execute(
+      text(
+        """
+        DO $$
+        BEGIN
+          IF to_regtype('especialidadcoordinador') IS NULL THEN
+            CREATE TYPE especialidadcoordinador AS ENUM (
+              'CONDUCTUAL', 'ACADEMICO'
+            );
+          END IF;
+        END
+        $$;
+        """
+      )
+    )
+
+
 def aplicar_migraciones(engine: Engine) -> None:
   """Aplica los `ALTER`/`CREATE INDEX` acumulados de forma idempotente."""
   _agregar_columna(
@@ -92,6 +115,16 @@ def aplicar_migraciones(engine: Engine) -> None:
     "ALTER TABLE usuarios "
     "ADD COLUMN IF NOT EXISTS version_tokens INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE usuarios ADD COLUMN version_tokens INTEGER NOT NULL DEFAULT 0",
+  )
+
+  _crear_tipo_especialidad(engine)
+  _agregar_columna(
+    engine,
+    "usuarios",
+    "especialidad",
+    "ALTER TABLE usuarios "
+    "ADD COLUMN IF NOT EXISTS especialidad especialidadcoordinador",
+    "ALTER TABLE usuarios ADD COLUMN especialidad VARCHAR(10)",
   )
 
   if _es_postgres(engine):

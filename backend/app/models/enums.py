@@ -22,6 +22,16 @@ class NivelEducativo(str, Enum):
   liceo = "LICEO"
 
 
+class EspecialidadCoordinador(str, Enum):
+  """Área de coordinación académica o conductual.
+
+  Solo aplica al rol COORDINADOR. El administrador es global y la
+  secretaría no se divide por área.
+  """
+  conductual = "CONDUCTUAL"
+  academico = "ACADEMICO"
+
+
 class TipoBloqueHorario(str, Enum):
   """Tipo de tramo de la jornada: académico o receso."""
   academico = "ACADEMICO"

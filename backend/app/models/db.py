@@ -21,7 +21,7 @@ class EsquemaBase(SQLModel):
 
 
 class Usuarios(EsquemaBase, table=True):
-  """Cuenta de acceso con rol, nivel educativo y versión de tokens."""
+  """Cuenta de acceso con rol, nivel, especialidad y versión de tokens."""
   __tablename__ = "usuarios"
   __table_args__ = (
     Index(
@@ -38,6 +38,9 @@ class Usuarios(EsquemaBase, table=True):
   # El administrador opera sin nivel (None); coordinador y secretaria
   # siempre deben pertenecer a ESCUELA o LICEO.
   nivel: en.NivelEducativo | None = Field(default=None)
+  # Solo el coordinador se divide por área. El administrador es global y
+  # la secretaría no lleva especialidad.
+  especialidad: en.EspecialidadCoordinador | None = Field(default=None)
 
   # Contador de versión del JWT. Cada cambio de clave, baja o transferencia
   # de administrador lo incrementa y revoca todos los tokens emitidos
