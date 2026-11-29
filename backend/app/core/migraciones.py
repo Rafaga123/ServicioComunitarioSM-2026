@@ -5,8 +5,11 @@ propias de PostgreSQL se aplican solo en ese dialecto para que las verificacione
 con SQLite sigan funcionando.
 """
 
+from sqlalchemy import Enum as SqlEnum
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
+
+from app.models.enums import EspecialidadCoordinador
 
 # Índices de apoyo (principalmente claves foráneas) que `create_all()` no crea.
 # Los nombres son estables para que `IF NOT EXISTS` baste en arranques repetidos.
@@ -84,26 +87,18 @@ def _agregar_columna(
 
 
 def _crear_tipo_especialidad(engine: Engine) -> None:
-  """Crea el enum de especialidad solo en PostgreSQL y si no existe."""
+  """Crea el enum de especialidad con las etiquetas que usa SQLAlchemy.
+
+  SQLAlchemy persiste los nombres de los miembros (`academico`, `conductual`),
+  no sus valores (`ACADEMICO`, `CONDUCTUAL`). Se delega en su propio tipo para
+  no duplicar esa convención a mano.
+  """
   if not _es_postgres(engine):
     return
 
-  with engine.begin() as conn:
-    conn.execute(
-      text(
-        """
-        DO $$
-        BEGIN
-          IF to_regtype('especialidadcoordinador') IS NULL THEN
-            CREATE TYPE especialidadcoordinador AS ENUM (
-              'CONDUCTUAL', 'ACADEMICO'
-            );
-          END IF;
-        END
-        $$;
-        """
-      )
-    )
+  SqlEnum(EspecialidadCoordinador, name="especialidadcoordinador").create(
+    engine, checkfirst=True
+  )
 
 
 def aplicar_migraciones(engine: Engine) -> None:
