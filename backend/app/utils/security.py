@@ -281,6 +281,30 @@ def requerir_lectura_gestion(
   )
 
 
+def requerir_lectura_apoyo(
+  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+) -> Usuarios:
+  """Permite consultas de apoyo a cualquier usuario con nivel.
+
+  Se usa en búsquedas y fichas que necesitan los formularios de pases y
+  reportes (estudiante, sección, horario). No habilita la gestión académica.
+  """
+  if usuario_actual.rol == RolesUsuario.administrador:
+    return usuario_actual
+
+  if usuario_actual.rol not in (
+    RolesUsuario.coordinador,
+    RolesUsuario.secretaria,
+  ):
+    raise HTTPException(
+      status_code=status.HTTP_403_FORBIDDEN,
+      detail="No tienes permisos para consultar estos datos",
+    )
+
+  _exigir_nivel_asignado(usuario_actual)
+  return usuario_actual
+
+
 def requerir_pases(
   usuario_actual: Usuarios = Depends(obtener_usuario_actual),
 ) -> Usuarios:

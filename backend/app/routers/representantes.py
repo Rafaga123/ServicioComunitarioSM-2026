@@ -21,14 +21,15 @@ from app.models.session import get_session
 from app.utils.auditoria import registrar_auditoria
 from app.utils.nombres import nombre_completo
 from app.utils.security import (
-  obtener_usuario_actual,
-  requerir_roles,
+  requerir_academico,
+  requerir_lectura_apoyo,
+  requerir_lectura_gestion,
   resolver_nivel,
+  validar_acceso_nivel,
 )
 from app.utils.soft_delete import marcar_eliminado
 
 router = APIRouter(prefix="/representantes", tags=["Representantes"])
-requerir_admin = requerir_roles(RolesUsuario.administrador)
 
 
 def _validar_acceso_representante(
@@ -96,7 +97,7 @@ def _obtener_estudiante_activo(session: Session, estudiante_id: int) -> Estudian
 def registrar_representante(
   rep_in: CrearRepresentante,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Registra un representante."""
   nuevo_rep = Representantes(
@@ -129,7 +130,7 @@ def listar_representantes(
   paginacion: Paginacion = Depends(),
   nivel: NivelEducativo | None = None,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Devuelve una página de representantes activos."""
   nivel = resolver_nivel(usuario_actual, nivel)
@@ -159,7 +160,7 @@ def listar_representantes(
 def obtener_representante(
   representante_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_apoyo),
 ):
   """Devuelve un representante activo por su identificador."""
   representante = _obtener_representante_activo(session, representante_id)
@@ -173,10 +174,11 @@ def actualizar_representante(
   representante_id: int,
   rep_in: ActualizarRepresentante,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Actualiza un representante activo."""
   representante_db = _obtener_representante_activo(session, representante_id)
+  _validar_acceso_representante(session, usuario_actual, representante_db)
   datos_actualizar = rep_in.model_dump(exclude_unset=True, exclude_none=True)
 
   cambios = {
@@ -213,7 +215,7 @@ def actualizar_representante(
 def eliminar_representante(
   representante_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ) -> None:
   """Marca un representante como eliminado."""
   representante_db = _obtener_representante_activo(session, representante_id)
@@ -250,11 +252,12 @@ def vincular_estudiante_representante(
   representante_id: int,
   estudiante_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Vincula un estudiante a un representante."""
   representante = _obtener_representante_activo(session, representante_id)
   estudiante = _obtener_estudiante_activo(session, estudiante_id)
+  validar_acceso_nivel(usuario_actual, estudiante.seccion.grado.nivel)
 
   if estudiante.id_representante == representante.id:
     raise HTTPException(
@@ -295,10 +298,11 @@ def desvincular_estudiante_representante(
   representante_id: int,
   estudiante_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ) -> None:
   """Desvincula un estudiante de su representante."""
   estudiante = _obtener_estudiante_activo(session, estudiante_id)
+  validar_acceso_nivel(usuario_actual, estudiante.seccion.grado.nivel)
 
   if estudiante.id_representante != representante_id:
     raise HTTPException(

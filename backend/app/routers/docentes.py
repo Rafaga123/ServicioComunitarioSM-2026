@@ -17,21 +17,21 @@ from app.models.db import (
   Secciones,
   Usuarios,
 )
-from app.models.enums import ModuloAuditoria, NivelEducativo, RolesUsuario
+from app.models.enums import ModuloAuditoria, NivelEducativo
 from app.models.schemas import ActualizarDocente, CrearDocente, PeticionDocente
 from app.models.session import get_session
 from app.utils.auditoria import registrar_auditoria
 from app.utils.nombres import nombre_completo
 from app.utils.security import (
-  obtener_usuario_actual,
-  requerir_roles,
+  requerir_academico,
+  requerir_lectura_apoyo,
+  requerir_lectura_gestion,
   resolver_nivel,
   validar_acceso_nivel,
 )
 from app.utils.soft_delete import marcar_eliminado
 
 router = APIRouter(prefix="/docentes", tags=["Docentes"])
-requerir_admin = requerir_roles(RolesUsuario.administrador)
 
 
 def _obtener_docente_activo(session: Session, docente_id: int) -> Docentes:
@@ -82,7 +82,7 @@ def listar_docentes(
   paginacion: Paginacion = Depends(),
   nivel: NivelEducativo | None = None,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Devuelve una página de docentes activos."""
   consulta = filtro_activos(select(Docentes), Docentes)
@@ -100,7 +100,7 @@ def listar_docentes(
 def obtener_docente(
   docente_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_apoyo),
 ):
   """Devuelve un docente activo por su identificador."""
   docente = _obtener_docente_activo(session, docente_id)
@@ -112,9 +112,10 @@ def obtener_docente(
 def registrar_docente(
   docente_in: CrearDocente,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Registra un docente."""
+  validar_acceso_nivel(usuario_actual, docente_in.nivel)
   # La cédula se valida contra todos los registros, incluidos los dados de baja,
   # para no duplicar la identidad de un docente.
   statement = select(Docentes).where(Docentes.cedula == docente_in.cedula)
@@ -157,10 +158,11 @@ def actualizar_docente(
   docente_id: int,
   docente_in: ActualizarDocente,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Actualiza un docente activo."""
   docente_db = _obtener_docente_activo(session, docente_id)
+  validar_acceso_nivel(usuario_actual, docente_db.nivel)
   datos_actualizar = docente_in.model_dump(exclude_unset=True, exclude_none=True)
 
   if not datos_actualizar:
@@ -179,6 +181,7 @@ def actualizar_docente(
       )
 
   if "nivel" in datos_actualizar and datos_actualizar["nivel"] != docente_db.nivel:
+    validar_acceso_nivel(usuario_actual, datos_actualizar["nivel"])
     _validar_docente_sin_dependencias(session, docente_id)
 
   cambios = {
@@ -215,10 +218,11 @@ def actualizar_docente(
 def eliminar_docente(
   docente_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ) -> None:
   """Marca un docente como eliminado si no tiene secciones a cargo."""
   docente_db = _obtener_docente_activo(session, docente_id)
+  validar_acceso_nivel(usuario_actual, docente_db.nivel)
   _validar_docente_sin_dependencias(session, docente_id)
 
   marcar_eliminado(session, docente_db)

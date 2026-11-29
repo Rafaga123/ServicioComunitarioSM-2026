@@ -38,7 +38,6 @@ from app.models.enums import (
   ModuloAuditoria,
   NivelEducativo,
   NivelGravedad,
-  RolesUsuario,
 )
 from app.models.schemas import (
   ActualizarReporte,
@@ -51,7 +50,7 @@ from app.utils.nombres import nombre_completo
 from app.utils.pdf import construir_pdf_registro
 from app.utils.periodos import periodo_lectivo_efectivo
 from app.utils.security import (
-  requerir_roles,
+  requerir_reportes,
   resolver_nivel,
   validar_acceso_nivel,
 )
@@ -67,11 +66,6 @@ from app.utils.storage import (
 )
 
 router = APIRouter(prefix="/reportes", tags=["Reportes"])
-requerir_personal = requerir_roles(
-  RolesUsuario.administrador,
-  RolesUsuario.coordinador,
-  RolesUsuario.secretaria,
-)
 
 
 def _obtener_reporte_activo(session: Session, reporte_id: int) -> Reportes:
@@ -203,7 +197,7 @@ def listar_reportes(
   nivel: NivelEducativo | None = None,
   paginacion: Paginacion = Depends(),
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ):
   """Devuelve una página de reportes activos."""
   consulta = filtro_activos(select(Reportes), Reportes)
@@ -253,7 +247,7 @@ def listar_reportes(
 def obtener_reporte(
   reporte_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ):
   """Devuelve un reporte activo por su identificador."""
   reporte = _obtener_reporte_activo(session, reporte_id)
@@ -274,7 +268,7 @@ def obtener_reporte(
 def exportar_reporte_pdf(
   reporte_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ):
   """Genera un PDF básico del reporte; el diseño definitivo se ajustará después."""
   reporte = _obtener_reporte_activo(session, reporte_id)
@@ -328,7 +322,7 @@ def exportar_reporte_pdf(
 def registrar_reporte(
   reporte_in: CrearReporte,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ):
   """Registra un reporte disciplinario."""
   estudiante = _obtener_estudiante_activo(session, reporte_in.id_estudiante)
@@ -374,7 +368,7 @@ def actualizar_reporte(
   reporte_id: int,
   reporte_in: ActualizarReporte,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ):
   """Actualiza un reporte activo."""
   reporte_db = _obtener_reporte_activo(session, reporte_id)
@@ -419,7 +413,7 @@ def actualizar_reporte(
 def eliminar_reporte(
   reporte_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ) -> None:
   """Marca un reporte como eliminado."""
   reporte_db = _obtener_reporte_activo(session, reporte_id)
@@ -454,7 +448,7 @@ def subir_reporte_archivo(
   reporte_id: int,
   archivo: UploadFile = File(...),
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ):
   """Guarda el archivo adjunto de un reporte."""
   reporte = _obtener_reporte_activo(session, reporte_id)
@@ -507,7 +501,7 @@ def descargar_reporte_archivo(
   reporte_id: int,
   inline: bool = Query(default=False),
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ):
   """Devuelve el archivo adjunto de un reporte."""
   reporte = _obtener_reporte_activo(session, reporte_id)
@@ -540,7 +534,7 @@ def descargar_reporte_archivo(
 def quitar_reporte_archivo(
   reporte_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ) -> None:
   """Elimina el archivo adjunto de un reporte."""
   reporte = _obtener_reporte_activo(session, reporte_id)

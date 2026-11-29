@@ -20,15 +20,16 @@ from app.models.db import (
   Secciones,
   Usuarios,
 )
-from app.models.enums import ModuloAuditoria, NivelEducativo, RolesUsuario
+from app.models.enums import ModuloAuditoria, NivelEducativo
 from app.models.schemas import ActualizarEstudiante, CrearEstudiante, PeticionEstudiante
 from app.models.session import get_session
 from app.utils.auditoria import registrar_auditoria
 from app.utils.nombres import nombre_completo
 from app.utils.periodos import periodo_lectivo_efectivo
 from app.utils.security import (
-  obtener_usuario_actual,
-  requerir_roles,
+  requerir_academico,
+  requerir_lectura_apoyo,
+  requerir_lectura_gestion,
   resolver_nivel,
   validar_acceso_nivel,
 )
@@ -112,7 +113,7 @@ def _estudiante_dto(estudiante: Estudiantes) -> PeticionEstudiante:
 def registrar_estudiante(
   estudiante_in: CrearEstudiante,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_roles(RolesUsuario.administrador)),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Inscribe un estudiante en una sección."""
   statement = select(Estudiantes).where(
@@ -168,7 +169,7 @@ def listar_estudiantes(
   id_seccion: int | None = None,
   periodo_lectivo: int | None = None,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Devuelve una página de estudiantes activos."""
   consulta = filtro_vigentes(select(Estudiantes), Estudiantes)
@@ -199,7 +200,7 @@ def buscar_estudiantes(
   nivel: NivelEducativo | None = None,
   periodo_lectivo: int | None = None,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_apoyo),
 ):
   """Devuelve los estudiantes que coinciden con la búsqueda."""
   consulta = filtro_vigentes(select(Estudiantes), Estudiantes)
@@ -230,7 +231,7 @@ def buscar_estudiantes(
 def obtener_estudiante(
   estudiante_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_apoyo),
 ):
   """Devuelve un estudiante activo por su identificador."""
   estudiante = _obtener_estudiante_activo(session, estudiante_id)
@@ -244,10 +245,11 @@ def actualizar_estudiante(
   estudiante_id: int,
   estudiante_in: ActualizarEstudiante,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_roles(RolesUsuario.administrador)),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Actualiza un estudiante activo."""
   estudiante_db = _obtener_estudiante_activo(session, estudiante_id)
+  validar_acceso_nivel(usuario_actual, estudiante_db.seccion.grado.nivel)
 
   if "id_seccion" in estudiante_in.model_fields_set:
     nueva_seccion = _obtener_seccion_activa(session, estudiante_in.id_seccion)
@@ -303,10 +305,11 @@ def actualizar_estudiante(
 def eliminar_estudiante(
   estudiante_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_roles(RolesUsuario.administrador)),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ) -> None:
   """Marca un estudiante como eliminado."""
   estudiante_db = _obtener_estudiante_activo(session, estudiante_id)
+  validar_acceso_nivel(usuario_actual, estudiante_db.seccion.grado.nivel)
 
   marcar_eliminado(session, estudiante_db)
   session.flush()

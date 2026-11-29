@@ -13,11 +13,7 @@ from app.core.paginacion import (
   paginar,
 )
 from app.models.db import BloquesHorarios, Horarios, Usuarios
-from app.models.enums import (
-  ModuloAuditoria,
-  RolesUsuario,
-  TipoBloqueHorario,
-)
+from app.models.enums import ModuloAuditoria, TipoBloqueHorario
 from app.models.schemas import (
   ActualizarBloqueHorario,
   CrearBloqueHorario,
@@ -26,11 +22,14 @@ from app.models.schemas import (
 )
 from app.models.session import get_session
 from app.utils.auditoria import registrar_auditoria
-from app.utils.security import obtener_usuario_actual, requerir_roles
+from app.utils.security import (
+  requerir_academico,
+  requerir_lectura_apoyo,
+  requerir_lectura_gestion,
+)
 from app.utils.soft_delete import marcar_eliminado
 
 router = APIRouter(prefix="/bloques-horarios", tags=["Bloques Horarios"])
-requerir_admin = requerir_roles(RolesUsuario.administrador)
 
 INICIO_JORNADA = time(7, 0)
 FIN_JORNADA = time(12, 40)
@@ -115,7 +114,7 @@ def listar_bloques(
   paginacion: Paginacion = Depends(),
   tipo: TipoBloqueHorario | None = None,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Devuelve una página de bloques horarios activos."""
   consulta = filtro_activos(select(BloquesHorarios), BloquesHorarios)
@@ -131,7 +130,7 @@ def listar_bloques(
 def obtener_bloque(
   bloque_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_apoyo),
 ):
   """Devuelve un bloque horario activo por su identificador."""
   return _bloque_dto(_obtener_bloque_activo(session, bloque_id))
@@ -143,7 +142,7 @@ def obtener_bloque(
 def registrar_bloque(
   bloque_in: CrearBloqueHorario,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Registra un bloque horario sin solapes."""
   _validar_orden_unico(session, bloque_in.orden)
@@ -179,7 +178,7 @@ def actualizar_bloque(
   bloque_id: int,
   bloque_in: ActualizarBloqueHorario,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Actualiza un bloque horario activo."""
   bloque_db = _obtener_bloque_activo(session, bloque_id)
@@ -237,7 +236,7 @@ def actualizar_bloque(
 def eliminar_bloque(
   bloque_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ) -> None:
   """Marca un bloque horario como eliminado."""
   bloque_db = _obtener_bloque_activo(session, bloque_id)

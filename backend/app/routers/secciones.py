@@ -18,11 +18,7 @@ from app.models.db import (
   Secciones,
   Usuarios,
 )
-from app.models.enums import (
-  ModuloAuditoria,
-  NivelEducativo,
-  RolesUsuario,
-)
+from app.models.enums import ModuloAuditoria, NivelEducativo
 from app.models.schemas import (
   ActualizarSeccion,
   CrearSeccion,
@@ -33,15 +29,15 @@ from app.utils.auditoria import registrar_auditoria
 from app.utils.nombres import nombre_completo
 from app.utils.periodos import periodo_lectivo_efectivo
 from app.utils.security import (
-  obtener_usuario_actual,
-  requerir_roles,
+  requerir_academico,
+  requerir_lectura_apoyo,
+  requerir_lectura_gestion,
   resolver_nivel,
   validar_acceso_nivel,
 )
 from app.utils.soft_delete import marcar_eliminado
 
 router = APIRouter(prefix="/secciones", tags=["Secciones"])
-requerir_admin = requerir_roles(RolesUsuario.administrador)
 
 
 def _obtener_seccion_activa(session: Session, seccion_id: int) -> Secciones:
@@ -195,7 +191,7 @@ def listar_secciones(
   id_grado: int | None = None,
   periodo_lectivo: int | None = None,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Devuelve una página de secciones activas."""
   consulta = filtro_activos(select(Secciones), Secciones)
@@ -221,10 +217,11 @@ def listar_secciones(
 def obtener_seccion(
   seccion_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_apoyo),
 ):
   """Devuelve una sección activa por su identificador."""
   seccion = _obtener_seccion_activa(session, seccion_id)
+  validar_acceso_nivel(usuario_actual, seccion.grado.nivel)
   return _seccion_dto(seccion, usuario_actual)
 
 
@@ -232,7 +229,7 @@ def obtener_seccion(
 def registrar_seccion(
   seccion_in: CrearSeccion,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Registra una sección de un grado."""
   grado = _obtener_grado_activo(session, seccion_in.id_grado)
@@ -274,7 +271,7 @@ def actualizar_seccion(
   seccion_id: int,
   seccion_in: ActualizarSeccion,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Actualiza una sección activa."""
   seccion_db = _obtener_seccion_activa(session, seccion_id)
@@ -327,10 +324,11 @@ def actualizar_seccion(
 def eliminar_seccion(
   seccion_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ) -> None:
   """Marca una sección como eliminada si no tiene dependencias."""
   seccion_db = _obtener_seccion_activa(session, seccion_id)
+  validar_acceso_nivel(usuario_actual, seccion_db.grado.nivel)
   if _tiene_dependencias(session, seccion_db):
     raise HTTPException(
       status_code=status.HTTP_409_CONFLICT,

@@ -41,7 +41,7 @@ from app.utils.fechas import ahora_caracas
 from app.utils.pdf import construir_pdf, construir_pdf_horarios
 from app.utils.periodos import etiqueta_periodo, periodo_lectivo_efectivo
 from app.utils.security import (
-  obtener_usuario_actual,
+  requerir_lectura_gestion,
   requerir_roles,
   resolver_nivel,
   validar_acceso_nivel,
@@ -167,7 +167,7 @@ def generar_listado(
   tipo: TipoDocumento,
   peticion: SolicitudListado,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Genera y guarda un PDF por sección, por grado o general por nivel."""
   periodo, nivel, seccion, grado = _resolver_filtros(session, usuario_actual, peticion)
@@ -267,7 +267,7 @@ def listar_documentos(
   id_seccion: int | None = None,
   paginacion: Paginacion = Depends(),
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Devuelve una página de documentos generados."""
   consulta = select(DocumentosGenerados).where(
@@ -295,7 +295,7 @@ def listar_documentos(
 def descargar_documento(
   documento_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Devuelve el archivo PDF de un documento generado."""
   documento = session.get(DocumentosGenerados, documento_id)

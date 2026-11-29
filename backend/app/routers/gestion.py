@@ -31,7 +31,7 @@ from app.services.cierre import cerrar_anio as cerrar_anio_servicio
 from app.utils.auditoria import registrar_auditoria
 from app.utils.periodos import periodo_activo, periodo_lectivo_efectivo
 from app.utils.security import (
-  obtener_usuario_actual,
+  requerir_lectura_gestion,
   requerir_roles,
   resolver_nivel,
 )
@@ -251,9 +251,9 @@ def listar_periodos(
 @router.get("/periodos/activo", response_model=PeticionPeriodoLectivo | None)
 def obtener_periodo_activo(
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
-  """Devuelve el periodo activo para cualquier usuario autenticado."""
+  """Devuelve el periodo activo para quienes acceden a la gestión."""
   periodo = periodo_activo(session)
 
   return _to_periodo(periodo) if periodo else None
@@ -380,7 +380,7 @@ def obtener_resumen_gestion(
   nivel: NivelEducativo | None = None,
   periodo_lectivo: int | None = None,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Devuelve el resumen agregado de gestión por nivel."""
   nivel = resolver_nivel(usuario_actual, nivel)
