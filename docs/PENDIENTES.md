@@ -1,5 +1,10 @@
 # Pendientes
 
+> Actualización **2026-11-29**: este archivo documenta las tareas de listados
+> de noviembre. La política de duplicados sigue vigente para los PDFs
+> **bajo demanda**, pero el cierre de año ya **no genera PDFs** (Fase 3,
+> commits `28736f32` y `9474aabb`). Estado actual en `docs/BACKEND.md`.
+
 Estado al **2026-11-26**, rama `backend-dev`, Tareas 1, 2 y 3
 (commits `f9060`, `b934b` y `612a4`, más el cierre de Tarea 3).
 
