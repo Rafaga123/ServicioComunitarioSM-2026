@@ -51,6 +51,23 @@ class CrearUsuario(SQLModel):
   # Coordinador y secretaria siempre pertenecen a un nivel. El
   # administrador se crea por script o se obtiene al transferir el rol.
   nivel: en.NivelEducativo
+  # Solo el coordinador se divide por área; la secretaría no lleva área.
+  especialidad: en.EspecialidadCoordinador | None = None
+
+  @model_validator(mode="after")
+  def validar_especialidad(self):
+    """Exige especialidad al coordinador y la prohíbe en secretaría."""
+    if (
+      self.rol == en.RolesAsignables.coordinador
+      and self.especialidad is None
+    ):
+      raise ValueError("El coordinador requiere una especialidad")
+    if (
+      self.rol == en.RolesAsignables.secretaria
+      and self.especialidad is not None
+    ):
+      raise ValueError("La secretaría no lleva especialidad")
+    return self
 
 
 class PeticionUsuario(SQLModel):
@@ -59,6 +76,7 @@ class PeticionUsuario(SQLModel):
   nombre: str
   rol: en.RolesUsuario
   nivel: en.NivelEducativo | None = None
+  especialidad: en.EspecialidadCoordinador | None = None
 
 
 class ActualizarUsuario(SQLModel):
@@ -66,9 +84,20 @@ class ActualizarUsuario(SQLModel):
   nombre: str | None = Field(default=None, min_length=1, max_length=100)
   rol: en.RolesAsignables | None = None
   nivel: en.NivelEducativo | None = None
+  especialidad: en.EspecialidadCoordinador | None = None
   # Reset de clave por parte del administrador. Opcional: si no viene,
   # el PUT sigue actualizando solo nombre/rol/nivel como siempre.
   clave: str | None = Field(default=None, min_length=8, max_length=72)
+
+  @model_validator(mode="after")
+  def validar_especialidad_explicita(self):
+    """Impide enviar especialidad al convertir una cuenta en secretaría."""
+    if (
+      self.rol == en.RolesAsignables.secretaria
+      and self.especialidad is not None
+    ):
+      raise ValueError("La secretaría no lleva especialidad")
+    return self
 
 
 class CambiarClave(SQLModel):
