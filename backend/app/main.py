@@ -16,6 +16,7 @@ from app.routers import (
   auditorias,
   auth,
   bloques_horarios,
+  catalogos,
   docentes,
   estudiantes,
   gestion,
@@ -41,8 +42,11 @@ async def lifespan(app: FastAPI):
   print(f"📖 Documentación Swagger:  http://{ip_local}:8000/docs")
   print("=" * 50)
 
-  grados, bloques = inicializar_base_datos()
-  print(f"🌱 Semilla: {grados} grados y {bloques} bloques nuevos")
+  grados, bloques, articulos = inicializar_base_datos()
+  print(
+    f"🌱 Semilla: {grados} grados, {bloques} bloques "
+    f"y {articulos} artículos nuevos"
+  )
   yield
   print("🛑 API Apagada")
 
@@ -66,6 +70,7 @@ api_router.include_router(pases.router)
 api_router.include_router(reportes.router)
 api_router.include_router(listados.router)
 api_router.include_router(gestion.router)
+api_router.include_router(catalogos.router)
 
 app.include_router(api_router)
 

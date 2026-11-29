@@ -4,8 +4,8 @@ from datetime import time
 
 from sqlmodel import Session, select
 
-from app.models.db import BloquesHorarios, Grados
-from app.models.enums import NivelEducativo, TipoBloqueHorario
+from app.models.db import Articulos, BloquesHorarios, Grados
+from app.models.enums import NivelEducativo, NivelGravedad, TipoBloqueHorario
 
 # Catálogo fijo: del 1 al 6 son grados de escuela y del 7 al 11
 # equivalen a primero a quinto año de liceo.
@@ -37,6 +37,65 @@ BLOQUES_BASE = (
   (8, 6, "Bloque 6", TipoBloqueHorario.academico, time(10, 50), time(11, 30)),
   (9, 7, "Bloque 7", TipoBloqueHorario.academico, time(11, 30), time(12, 10)),
   (10, 8, "Bloque 8", TipoBloqueHorario.academico, time(12, 10), time(12, 40)),
+)
+
+
+# Catálogo de faltas institucionales: el número es texto para poder combinar
+# artículos (`36 y 37`, `71 y 75`) y la gravedad distingue al 68 leve del grave.
+# No lleva reglamento: el operador elige ambos selects por separado.
+ARTICULOS_BASE = (
+  ("20", "No portar el traje escolar", NivelGravedad.leve),
+  ("21", "No llevar correctamente el uniforme", NivelGravedad.leve),
+  ("22", "Uso de gorras", NivelGravedad.leve),
+  ("23", "Usar el uniforme fuera del horario de clase en lugares públicos", NivelGravedad.leve),
+  ("24", "Apariencia extravagante", NivelGravedad.leve),
+  ("25", "Cambiarse el uniforme dentro del plantel", NivelGravedad.leve),
+  ("26", "Permanecer en la calle al inicio o final de clases prolongadamente.", NivelGravedad.leve),
+  ("32", "Acceso a la institución en compañía de extraños a la misma", NivelGravedad.leve),
+  ("33", "Permanencia en la institución fuera del horario de clase", NivelGravedad.leve),
+  ("36 y 37", "No justificar la inasistencia", NivelGravedad.leve),
+  ("38", "Retardos", NivelGravedad.leve),
+  ("39", "Ensuciar o desordenar el aula o áreas de la institución", NivelGravedad.leve),
+  ("41", "Rayar mesas, sillas, paredes, etc.", NivelGravedad.leve),
+  ("48", "Traer y/o usar cualquier elemento distractor del proceso educativo", NivelGravedad.leve),
+  ("53", "Consumir chicles, alimentos o bebidas en horas de clases", NivelGravedad.leve),
+  ("56", "Uso de vocabulario o gestos inadecuados, distractores u ofensivos", NivelGravedad.leve),
+  ("58", "Permanecer fuera del aula de clase sin autorización", NivelGravedad.leve),
+  ("66", "Vender cualquier tipo de mercancías sin autorización", NivelGravedad.leve),
+  ("68", "Cualquier sanción leve no señalada en este reglamento.", NivelGravedad.leve),
+  ("70", "Incumplir con los deberes escolares académicos injustificadamente", NivelGravedad.leve),
+  ("72", "Olvidar material de trabajo necesario en las actividades escolares", NivelGravedad.leve),
+  ("74", "obviar o falsificar información a su representante", NivelGravedad.leve),
+  ("76", "deshonestidad en la elaboración de evaluaciones", NivelGravedad.leve),
+  ("79", "Incumplir con la función de semanero", NivelGravedad.leve),
+  ("80", "Conversaciones ajenas a la clase en horas de clase", NivelGravedad.leve),
+  ("27", "retirarse del instituto sin autorización", NivelGravedad.grave),
+  ("28", "desorden al formarse", NivelGravedad.grave),
+  ("29", "no entonar el himno o irrespetar el lunes cívico", NivelGravedad.grave),
+  ("30", "indisciplina en el aula o al esperar al docente", NivelGravedad.grave),
+  ("31", "salida del aula en desorden", NivelGravedad.grave),
+  ("40", "dañar o extraviar cualquier bien o inmueble de la institución", NivelGravedad.grave),
+  ("42", "forzar gabinetes o armarios de la institución", NivelGravedad.grave),
+  ("43", "dañar o darle mal uso a cualquier elemento del ambiente", NivelGravedad.grave),
+  ("44", "irrespetar los derechos y garantías de los demás, ya sea por medio de agresión verbal, física, gestuosa o escrita", NivelGravedad.grave),
+  ("45", "calumniar o desprestigiar la imagen de los demás", NivelGravedad.grave),
+  ("49", "introducir al plantel impresos pornográficos y afines", NivelGravedad.grave),
+  ("50", "introducir y/o consumir cigarrillos, cigarrillos electrónicos, derivados del tabaco o cualquier otro tipo de droga adictiva", NivelGravedad.grave),
+  ("51", "introducir y/o consumir bebidas alcohólicas o sustancias psicotrópicas", NivelGravedad.grave),
+  ("52", "introducir armamento de cualquier naturaleza a la institución", NivelGravedad.grave),
+  ("54", "hacer escenas románticas portando el uniforme", NivelGravedad.grave),
+  ("55", "apropiarse, esconder o dañar propiedad ajena", NivelGravedad.grave),
+  ("57", "insubordinación o desobediencia hacia directivos o docentes", NivelGravedad.grave),
+  ("59", "indisciplina cuando el profesor no a llegado", NivelGravedad.grave),
+  ("60", "indisciplina a la hora del receso sin acatar órdenes del docente", NivelGravedad.grave),
+  ("61", "indisciplina en la cantina", NivelGravedad.grave),
+  ("63", "fomentar o involucrarse en peleas portando el uniforme", NivelGravedad.grave),
+  ("65", "extraviar, rayar o falsificar firmas o información en el diario de clases y/o su carpeta correspondiente", NivelGravedad.grave),
+  ("67", "echar pica - pica a personas o inmuebles", NivelGravedad.grave),
+  ("68", "cualquier sanción grave no señalada en este reglamento", NivelGravedad.grave),
+  ("69", "indisciplina o conductas inadecuadas en los medios de transporte portando el uniforme", NivelGravedad.grave),
+  ("71 y 75", "incumplir con el entrenamiento deportivo injustificadamente", NivelGravedad.grave),
+  ("77", "provocar desórdenes graves durante las evaluaciones", NivelGravedad.grave),
 )
 
 
@@ -87,13 +146,32 @@ def sembrar_bloques(session: Session) -> int:
   return creados
 
 
-def sembrar_datos(session: Session) -> tuple[int, int]:
+def sembrar_articulos(session: Session) -> int:
+  """Crea los artículos que falten, respetando la gravedad de cada uno."""
+  existentes = {
+    (articulo.numero, articulo.gravedad)
+    for articulo in session.exec(select(Articulos))
+  }
+  creados = 0
+
+  for numero, texto, gravedad in ARTICULOS_BASE:
+    if (numero, gravedad) in existentes:
+      continue
+
+    session.add(Articulos(numero=numero, texto=texto, gravedad=gravedad))
+    creados += 1
+
+  return creados
+
+
+def sembrar_datos(session: Session) -> tuple[int, int, int]:
   """Ejecuta toda la semilla institucional y confirma la transacción.
 
-  Devuelve (grados creados, bloques creados) para poder informar
+  Devuelve (grados creados, bloques creados, artículos creados) para informar
   cuántos registros nuevos se insertaron en cada arranque.
   """
   grados = sembrar_grados(session)
   bloques = sembrar_bloques(session)
+  articulos = sembrar_articulos(session)
   session.commit()
-  return grados, bloques
+  return grados, bloques, articulos

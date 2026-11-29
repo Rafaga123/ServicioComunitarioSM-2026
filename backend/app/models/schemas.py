@@ -497,17 +497,25 @@ class ActualizarPeriodoLectivo(SQLModel):
   cerrado: bool | None = None
 
 
+class PeticionArticulo(SQLModel):
+  """Artículo del catálogo disponible para los reportes conductuales."""
+  id: int
+  numero: str
+  texto: str
+  gravedad: en.NivelGravedad
+
+
 class CrearReporte(SQLModel):
   """Datos para registrar un reporte disciplinario."""
   id_estudiante: int
   id_docente: int | None = None
   id_asignatura: int | None = None
 
-  articulo: int = Field(ge=1)
-  reglamento: en.Reglamentos
+  articulo: int | None = Field(default=None, ge=1)
+  reglamento: en.Reglamentos | None = None
   incidencia: str = Field(min_length=1)
   defensa: str = Field(min_length=1)
-  nivel_gravedad: en.NivelGravedad = en.NivelGravedad.leve
+  nivel_gravedad: en.NivelGravedad
   categoria: en.CategoriaReportes
   fecha: datetime
 
@@ -516,6 +524,21 @@ class CrearReporte(SQLModel):
   def normalizar_fecha(cls, valor: datetime) -> datetime:
     """Convierte la fecha a hora de Caracas."""
     return _normalizar_fecha_caracas(valor)
+
+  @model_validator(mode="after")
+  def validar_campos_por_categoria(self) -> "CrearReporte":
+    """El reglamento y el artículo son exclusivos de los reportes conductuales."""
+    if self.categoria == en.CategoriaReportes.conducta:
+      if self.reglamento is None or self.articulo is None:
+        raise ValueError(
+          "Los reportes conductuales exigen reglamento y artículo"
+        )
+    elif self.reglamento is not None or self.articulo is not None:
+      raise ValueError(
+        "Los reportes académicos no llevan reglamento ni artículo"
+      )
+
+    return self
 
 
 class ActualizarReporte(SQLModel):
@@ -546,8 +569,11 @@ class PeticionReporte(SQLModel):
   id_docente: int | None = None
   id_asignatura: int | None = None
 
-  articulo: int
-  reglamento: en.Reglamentos
+  articulo: int | None = None
+  reglamento: en.Reglamentos | None = None
+  # Textos derivados del catálogo; no se guardan en el reporte.
+  articulo_numero: str | None = None
+  articulo_texto: str | None = None
   incidencia: str
   defensa: str
   nivel_gravedad: en.NivelGravedad

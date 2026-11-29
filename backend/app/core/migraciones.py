@@ -86,6 +86,43 @@ def _agregar_columna(
     conn.execute(text(ddl))
 
 
+def _quitar_not_null(engine: Engine, tabla: str, columna: str) -> None:
+  """Hace opcional una columna que antes era obligatoria.
+
+  SQLite solo se usa con esquemas nuevos en las pruebas, donde el modelo ya
+  declara la columna como opcional; no hace falta reconstruir la tabla.
+  """
+  if not _es_postgres(engine):
+    return
+
+  with engine.begin() as conn:
+    conn.execute(text(f"ALTER TABLE {tabla} ALTER COLUMN {columna} DROP NOT NULL"))
+
+
+def _crear_foreign_key(
+  engine: Engine, tabla: str, columna: str, tabla_destino: str
+) -> None:
+  """Agrega una FK si la tabla todavía no tiene una sobre esa columna."""
+  if not _es_postgres(engine):
+    return
+
+  ya_existe = any(
+    llave["constrained_columns"] == [columna]
+    for llave in inspect(engine).get_foreign_keys(tabla)
+  )
+  if ya_existe:
+    return
+
+  nombre = f"fk_{tabla}_{columna}_{tabla_destino}"
+  with engine.begin() as conn:
+    conn.execute(
+      text(
+        f"ALTER TABLE {tabla} ADD CONSTRAINT {nombre} "
+        f"FOREIGN KEY ({columna}) REFERENCES {tabla_destino}(id)"
+      )
+    )
+
+
 def _crear_tipo_especialidad(engine: Engine) -> None:
   """Crea el enum de especialidad con las etiquetas que usa SQLAlchemy.
 
@@ -125,6 +162,11 @@ def aplicar_migraciones(engine: Engine) -> None:
   if _es_postgres(engine):
     with engine.begin() as conn:
       conn.execute(text("ALTER TYPE tipodocumento ADD VALUE IF NOT EXISTS 'docentes'"))
+
+  # Los reportes académicos no llevan artículo ni reglamento.
+  _quitar_not_null(engine, "reportes", "articulo")
+  _quitar_not_null(engine, "reportes", "reglamento")
+  _crear_foreign_key(engine, "reportes", "articulo", "articulos")
 
   _agregar_columna(
     engine,

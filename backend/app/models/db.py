@@ -94,6 +94,25 @@ class Grados(EsquemaBase, table=True):
   asignaturas: list["Asignaturas"] = Relationship(back_populates="grado")
 
 
+class Articulos(EsquemaBase, table=True):
+  """Artículo de faltas del reglamento, con su gravedad institucional.
+
+  `numero` es texto porque hay artículos combinados («36 y 37», «71 y 75»).
+  La gravedad forma parte de la clave: el artículo 68 existe en ambas.
+  No se vincula a un reglamento: los selects son independientes.
+  """
+  __tablename__ = "articulos"
+  __table_args__ = (
+    Index("uq_articulos_numero_gravedad", "numero", "gravedad", unique=True),
+  )
+  id: int | None = Field(default=None, primary_key=True)
+  numero: str = Field(index=True)
+  texto: str
+  gravedad: en.NivelGravedad
+
+  reportes: list["Reportes"] = Relationship(back_populates="articulo_rel")
+
+
 class AsignaturasDocentes(EsquemaBase, table=True):
   """Relación entre asignaturas y docentes en un periodo lectivo."""
   __tablename__ = "asignaturas_docentes"
@@ -253,8 +272,10 @@ class Reportes(EsquemaBase, table=True):
   id_asignatura: int | None = Field(default=None, foreign_key="asignaturas.id")
 
   incidencia: str
-  articulo: int
-  reglamento: en.Reglamentos
+  # `articulo` es el id del catálogo. Es nulo en reportes académicos, que
+  # tampoco llevan reglamento.
+  articulo: int | None = Field(default=None, foreign_key="articulos.id")
+  reglamento: en.Reglamentos | None = Field(default=None)
 
   defensa: str  # Defensa escrita del estudiante
   nivel_gravedad: en.NivelGravedad = Field(default=en.NivelGravedad.leve)
@@ -279,6 +300,7 @@ class Reportes(EsquemaBase, table=True):
   usuario: Usuarios = Relationship(back_populates="reportes")
   docente: Docentes | None = Relationship()
   asignatura: Asignaturas | None = Relationship()
+  articulo_rel: Articulos | None = Relationship(back_populates="reportes")
 
 
 class Pases(EsquemaBase, table=True):
