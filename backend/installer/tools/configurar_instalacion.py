@@ -22,9 +22,13 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 # Al ejecutarse como script, Python antepone installer/tools al sys.path.
+# El código se importa como `app.models...`, así que además de la raíz de la
+# aplicación hay que exponer su directorio padre (donde vive el paquete app).
 RAIZ_APP = Path(__file__).resolve().parents[2]
-if str(RAIZ_APP) not in sys.path:
-  sys.path.insert(0, str(RAIZ_APP))
+PADRE_APP = RAIZ_APP.parent
+for _ruta in (PADRE_APP, RAIZ_APP):
+  if str(_ruta) not in sys.path:
+    sys.path.insert(0, str(_ruta))
 
 CAMPOS_OBLIGATORIOS = (
   "datos_dir",
@@ -76,7 +80,9 @@ def detectar_tailscale() -> tuple[str, str]:
   if crudo:
     try:
       propio = json.loads(crudo).get("Self", {})
-      nombre = propio.get("HostName") or (propio.get("DNSName") or "").split(".")[0]
+      # El DNSName es el nombre MagicDNS real; HostName suele ser el nombre de
+      # la máquina y no resuelve desde otras clientes del tailnet.
+      nombre = (propio.get("DNSName") or "").rstrip(".").split(".")[0] or propio.get("HostName", "")
     except (AttributeError, json.JSONDecodeError):
       nombre = ""
   return nombre, ip
@@ -84,7 +90,9 @@ def detectar_tailscale() -> tuple[str, str]:
 
 def cargar_config(ruta: str | Path) -> dict:
   """Lee y valida el JSON que produce el asistente del instalador."""
-  datos = json.loads(Path(ruta).read_text(encoding="utf-8"))
+  # utf-8-sig acepta el JSON con o sin BOM (TStringList.SaveToFile de Inno
+  # Setup puede agregar uno según la versión).
+  datos = json.loads(Path(ruta).read_text(encoding="utf-8-sig"))
   faltan = [campo for campo in CAMPOS_OBLIGATORIOS if not datos.get(campo)]
   if faltan:
     raise SystemExit(f"Faltan datos en la configuración: {', '.join(faltan)}")
@@ -260,7 +268,11 @@ def preparar_bd(config: dict, password_app: str) -> None:
             sql.Identifier(rol), sql.Literal(password_app)
           )
         )
-      elif config.get("rotar_clave_app"):
+      else:
+        # Alinear siempre la clave del rol con la que se escribe en el .env.
+        # Si una instalación anterior generó una clave distinta, sin esto el
+        # servicio no podría conectarse y el instalador reportaría un error de
+        # PostgreSQL aunque las credenciales de administrador sean correctas.
         cursor.execute(
           sql.SQL("ALTER ROLE {} WITH LOGIN PASSWORD {}").format(
             sql.Identifier(rol), sql.Literal(password_app)
@@ -274,6 +286,22 @@ def preparar_bd(config: dict, password_app: str) -> None:
             sql.Identifier(base), sql.Identifier(rol)
           )
         )
+
+  # PostgreSQL 15+ no permite crear objetos en public a usuarios que no sean
+  # superusuarios, aunque sean dueños de la base. El instalador necesita crear
+  # tipos/tablas allí, así que concede el permiso explícitamente.
+  conninfo_app = make_conninfo(
+    host=config["postgres_host"],
+    port=config["postgres_port"],
+    user=config["postgres_admin_user"],
+    password=config["postgres_admin_password"],
+    dbname=base,
+  )
+  with psycopg.connect(conninfo_app, autocommit=True) as conexion:
+    with conexion.cursor() as cursor:
+      cursor.execute(
+        sql.SQL("GRANT CREATE ON SCHEMA public TO {}").format(sql.Identifier(rol))
+      )
 
 
 def renderizar_xml(config: dict, ruta_env: Path) -> str:
