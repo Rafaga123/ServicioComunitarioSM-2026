@@ -99,8 +99,9 @@ El script hace, en orden:
 2. Descarga Python 3.11.9 y lo instala de forma silenciosa dentro de `installer/payload/python`, sin agregarlo al PATH ni crear accesos directos.
 3. Descarga WinSW 2.12.0 (`WinSW.NET4.exe`).
 4. Descarga los 67 wheels de Windows desde `requirements.txt` con `--no-deps` (el archivo es un freeze completo; así no se evalúan marcadores del equipo de build).
-5. Limpia `__pycache__` y `.pyc`/`.pyo` del código que se va a copiar.
-6. Compila `installer/servicio-comunitario.iss` con `iscc`. Si no hay `ISCC.exe`, el script instala Inno Setup 6.7.3 con winget; si winget no está disponible, descarga el instalador oficial y lo ejecuta en modo silencioso.
+5. Convierte `backend/app/assets/logo_santa_marta_grande.png` en `installer/payload/logo_santa_marta.ico` (7 tamaños: 16 a 256 px) y compila `installer/tools/Bandeja.cs` con el icono embebido.
+6. Limpia `__pycache__` y `.pyc`/`.pyo` del código que se va a copiar.
+7. Compila `installer/servicio-comunitario.iss` con `iscc`. Si no hay `ISCC.exe`, el script instala Inno Setup 6.7.3 con winget; si winget no está disponible, descarga el instalador oficial y lo ejecuta en modo silencioso.
 
 Los SHA256 esperados de Python, WinSW e Inno Setup están en `backend/installer/hashes.json` y se verifican antes de usarlos. El resultado es:
 
@@ -130,7 +131,7 @@ El asistente pide, en este orden:
 - nombre MagicDNS e IP de Tailscale (se pueden dejar vacíos: se detectan en el equipo);
 - usuario y clave del administrador inicial.
 
-Después el instalador crea el `.venv`, instala los wheels sin internet, escribe el `.env`, crea/verifica el rol y la BD, crea el admin si no hay uno, instala el servicio de Windows con WinSW y lo inicia. También crea un acceso directo en la carpeta **Inicio → Inicio** para mostrar un ícono en la bandeja del sistema (flechita de la barra de tareas) con el menú *Abrir sistema*, *Detener servicio*, *Iniciar servicio* y *Salir*. Para que cualquier usuario pueda controlarlo sin elevación, se da permiso `SERVICE_START`/`SERVICE_STOP` al grupo Usuarios.
+Después el instalador crea el `.venv`, instala los wheels sin internet, escribe el `.env`, crea/verifica el rol y la BD, crea el admin si no hay uno, instala el servicio de Windows con WinSW y lo inicia. También instala `ServicioComunitarioBandeja.exe` con el logo institucional embebido, crea un acceso directo en la carpeta **Inicio → Inicio** y lo arranca al terminar la instalación (sin necesidad de cerrar sesión). Ese proceso aparece en el Administrador de tareas como **`ServicioComunitarioBandeja.exe`** y muestra en la bandeja (flechita de la barra de tareas) el menú *Abrir sistema*, *Detener servicio*, *Iniciar servicio* y *Salir*. Para que cualquier usuario pueda controlarlo sin elevación, se da permiso `SERVICE_START`/`SERVICE_STOP` al grupo Usuarios. El `setup.exe`, el ejecutable de bandeja y todos los accesos directos usan el mismo `.ico` generado desde el logo.
 
 La URL que deben abrir las clientas queda en `C:\ServicioComunitario\datos\acceso.txt`, por ejemplo:
 

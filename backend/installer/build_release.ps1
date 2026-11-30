@@ -97,6 +97,56 @@ function New-WheelsPayload {
   if ($LASTEXITCODE -ne 0) { throw 'pip download falló.' }
 }
 
+function New-Icono {
+  Add-Type -AssemblyName System.Drawing
+  $origen = Join-Path $BackendDir 'app\assets\logo_santa_marta_grande.png'
+  $destino = Join-Path $PayloadDir 'logo_santa_marta.ico'
+  if (-not (Test-Path $origen)) { throw "Falta el logo: $origen" }
+  New-Item -ItemType Directory -Force -Path $PayloadDir | Out-Null
+
+  Add-Type -Path (Join-Path $InstallerDir 'tools\Icono.cs') `
+    -ReferencedAssemblies System.Drawing -ErrorAction Stop
+  [ServicioComunitario.Icono]::Convertir($origen, $destino)
+
+  # Validamos que el ICO se pueda abrir antes de usarlo en csc y en ISCC.
+  $ico = New-Object System.Drawing.Icon($destino)
+  try { $tamano = "$($ico.Width)x$($ico.Height)" }
+  finally { $ico.Dispose() }
+  Write-Host "Icono generado: $destino ($tamano, $([math]::Round((Get-Item $destino).Length/1KB,1)) KB)"
+}
+
+function New-BandejaExe {
+  $destino = Join-Path $PayloadDir 'ServicioComunitarioBandeja.exe'
+  $codigo = Join-Path $InstallerDir 'tools\Bandeja.cs'
+  $ico = Join-Path $PayloadDir 'logo_santa_marta.ico'
+  if (-not (Test-Path $codigo)) {
+    throw "Falta el código fuente de la bandeja: $codigo"
+  }
+
+  # Windows incluye .NET Framework 4.x; si por alguna razón no está, el .iss
+  # usa bandeja.ps1 como alternativa.
+  $csc = @(
+    "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe",
+    "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+  ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+
+  if (-not $csc) {
+    Write-Host 'No hay csc de .NET Framework; se usará bandeja.ps1.'
+    if (Test-Path $destino) { Remove-Item $destino -Force }
+    return
+  }
+
+  $argumentos = @('/nologo', '/target:winexe', "/out:`"$destino`"",
+    '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.ServiceProcess.dll')
+  if (Test-Path $ico) { $argumentos += "/win32icon:`"$ico`"" }
+  $argumentos += "`"$codigo`""
+  & $csc @argumentos
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $destino)) {
+    throw 'No se pudo compilar el icono de bandeja.'
+  }
+  Write-Host "Bandeja compilada: $destino"
+}
+
 function New-FrontendBuild {
   Assert-Comando 'npm'
   $frontend = Join-Path $RepoRoot 'frontend'
@@ -193,5 +243,7 @@ if (-not $OmitirFrontend) { New-FrontendBuild }
 New-PythonPayload
 New-WinSwPayload
 New-WheelsPayload
+New-Icono
+New-BandejaExe
 Limpiar-PyCache
 if (-not $OmitirCompilacion) { Compilar-Setup }
