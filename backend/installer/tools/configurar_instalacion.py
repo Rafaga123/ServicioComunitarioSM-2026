@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import secrets
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -35,9 +36,50 @@ CAMPOS_OBLIGATORIOS = (
   "postgres_db",
   "admin_usuario",
   "admin_clave",
-  "servicio_hostname",
-  "servicio_ip",
 )
+
+
+def _salida_tailscale(argumentos: list[str]) -> str:
+  """Ejecuta tailscale.exe desde el PATH o desde su ruta de Windows."""
+  candidatos = (
+    shutil.which("tailscale"),
+    r"C:\Program Files\Tailscale\tailscale.exe",
+    r"C:\Program Files (x86)\Tailscale\tailscale.exe",
+  )
+  for ejecutable in candidatos:
+    if not ejecutable:
+      continue
+    try:
+      resultado = subprocess.run(
+        [ejecutable, *argumentos],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+      )
+    except (OSError, subprocess.TimeoutExpired):
+      continue
+    if resultado.returncode == 0:
+      return resultado.stdout
+  return ""
+
+
+def detectar_tailscale() -> tuple[str, str]:
+  """Devuelve el nombre MagicDNS y la IP de Tailscale detectados."""
+  lineas = _salida_tailscale(["ip", "-4"]).splitlines()
+  ip = next(
+    (linea.strip() for linea in lineas if linea.strip().startswith("100.")), ""
+  )
+
+  nombre = ""
+  crudo = _salida_tailscale(["status", "--json"])
+  if crudo:
+    try:
+      propio = json.loads(crudo).get("Self", {})
+      nombre = propio.get("HostName") or (propio.get("DNSName") or "").split(".")[0]
+    except (AttributeError, json.JSONDecodeError):
+      nombre = ""
+  return nombre, ip
 
 
 def cargar_config(ruta: str | Path) -> dict:
@@ -62,6 +104,13 @@ def cargar_config(ruta: str | Path) -> dict:
   datos.setdefault("app_db_user", "servicio_sm")
   datos.setdefault("log_level", "info")
   datos.setdefault("rotar_clave_app", False)
+
+  # Los campos de Tailscale son opcionales: el asistente los deja vacíos y se
+  # detectan aquí, ya dentro del equipo servidor.
+  if not datos.get("servicio_hostname") or not datos.get("servicio_ip"):
+    nombre, ip = detectar_tailscale()
+    datos["servicio_hostname"] = datos.get("servicio_hostname") or nombre
+    datos["servicio_ip"] = datos.get("servicio_ip") or ip or "127.0.0.1"
   return datos
 
 
@@ -242,8 +291,11 @@ def renderizar_xml(config: dict, ruta_env: Path) -> str:
     "LOG_DIR": datos_dir.joinpath("logs").as_posix(),
     "ENV_FILE": ruta_env.as_posix(),
   }
+  # escape() cubre &, < y >; las comillas también deben escaparse porque los
+  # valores se insertan dentro de atributos XML entre comillas dobles.
+  markup = {'"': "&quot;"}
   for clave, valor in reemplazos.items():
-    texto = texto.replace("{{" + clave + "}}", escape(valor))
+    texto = texto.replace("{{" + clave + "}}", escape(valor, markup))
   return texto
 
 

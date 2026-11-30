@@ -136,6 +136,23 @@ def test_cargar_config_rechaza_datos_incompletos(tmp_path):
     configurador.cargar_config(archivo)
 
 
+def test_cargar_config_detecta_tailscale_cuando_faltan(tmp_path, monkeypatch):
+  datos = {
+    clave: valor
+    for clave, valor in CONFIG_BASE.items()
+    if clave not in ("servicio_hostname", "servicio_ip")
+  }
+  archivo = tmp_path / "config.json"
+  archivo.write_text(json.dumps(datos), encoding="utf-8")
+  monkeypatch.setattr(
+    configurador, "detectar_tailscale", lambda: ("servidor-detectado", "100.7.7.7")
+  )
+
+  configuracion = configurador.cargar_config(archivo)
+  assert configuracion["servicio_hostname"] == "servidor-detectado"
+  assert configuracion["servicio_ip"] == "100.7.7.7"
+
+
 def test_construir_env_preserva_claves_no_administradas():
   config = dict(CONFIG_BASE)
   env = configurador.construir_env(
@@ -178,6 +195,13 @@ def test_xml_de_winsw_apunta_al_env_y_al_modulo_servicio(tmp_path):
   assert ".venv" in xml
   assert configurador.escape(ruta_env.as_posix()) in xml
   assert "<id>servicio-comunitario-sm</id>" in xml
+
+
+def test_xml_escapea_comillas_en_rutas_con_espacios(tmp_path):
+  ruta_env = tmp_path / 'datos "especiales"' / ".env"
+  xml = configurador.renderizar_xml(CONFIG_BASE, ruta_env)
+  assert "&quot;" in xml
+  assert 'datos "especiales"' not in xml
 
 
 def test_url_de_acceso_usa_magicdns():

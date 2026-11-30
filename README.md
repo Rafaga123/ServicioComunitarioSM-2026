@@ -50,5 +50,5 @@ Ubicación: `frontend/`. En desarrollo apunta a `http://localhost:8000/api`; en 
 | [`docs/BACKEND.md`](docs/BACKEND.md) | Detalle de instalación, API, reglas de negocio y datos. |
 | [`docs/FRONTEND.md`](docs/FRONTEND.md) | Guía corta de conexión, errores y refresco de pantallas. |
 | [`docs/ENTREGA_FRONTEND.md`](docs/ENTREGA_FRONTEND.md) | Contrato completo para el equipo de frontend. |
-| [`docs/DESPLIEGUE.md`](docs/DESPLIEGUE.md) | Servicio de Windows, `.env`, Tailscale y configurador del instalador. |
+| [`docs/DESPLIEGUE.md`](docs/DESPLIEGUE.md) | Construcción de `setup.exe`, servicio de Windows, `.env`, Tailscale y configurador. |
 | [`docs/PENDIENTES.md`](docs/PENDIENTES.md) | Tareas y limitaciones conocidas. |

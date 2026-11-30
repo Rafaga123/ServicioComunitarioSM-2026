@@ -31,6 +31,12 @@ htmlcov/
 *.db
 *.sqlite3
 
+# Generado por installer/build_release.ps1 (no versionar)
+backend/app/static/
+backend/installer/payload/
+backend/installer/_downloads/
+backend/installer/output/
+
 # ==========================================
 # FRONTEND (Node.js / Vue / Vite)
 # ==========================================

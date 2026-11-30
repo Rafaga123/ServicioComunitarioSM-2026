@@ -1,0 +1,161 @@
+# Prepara el payload offline y compila setup.exe. Ejecutar en Windows con PowerShell.
+# Requiere: Node/npm, Inno Setup 6 y conexión a internet solo en esta máquina de build.
+
+param(
+  [switch]$OmitirFrontend,
+  [switch]$OmitirCompilacion
+)
+
+$ErrorActionPreference = 'Stop'
+
+$InstallerDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$BackendDir = Split-Path -Parent $InstallerDir
+$RepoRoot = Split-Path -Parent $BackendDir
+$PayloadDir = Join-Path $InstallerDir 'payload'
+$DownloadsDir = Join-Path $InstallerDir '_downloads'
+$OutputDir = Join-Path $InstallerDir 'output'
+$Hashes = Get-Content (Join-Path $InstallerDir 'hashes.json') -Raw | ConvertFrom-Json
+
+function Assert-Comando([string]$Nombre) {
+  if (-not (Get-Command $Nombre -ErrorAction SilentlyContinue)) {
+    throw "Falta el comando $Nombre en el PATH."
+  }
+}
+
+function Get-Sha256([string]$Ruta) {
+  return (Get-FileHash -Algorithm SHA256 -Path $Ruta).Hash.ToLowerInvariant()
+}
+
+function Assert-Hash([string]$Ruta, [string]$Esperado, [string]$Etiqueta) {
+  $real = Get-Sha256 $Ruta
+  if ($real -ne $Esperado.ToLowerInvariant()) {
+    throw "Hash de $Etiqueta no coincide.`nEsperado: $Esperado`nReal: $real"
+  }
+  Write-Host "  SHA256 de $Etiqueta verificado."
+}
+
+function Invoke-Descarga([string]$Url, [string]$Destino, [string]$Hash, [string]$Etiqueta) {
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Destino) | Out-Null
+  if (-not (Test-Path $Destino)) {
+    Write-Host "Descargando $Etiqueta..."
+    Invoke-WebRequest -Uri $Url -OutFile $Destino -UseBasicParsing
+  }
+  Assert-Hash $Destino $Hash $Etiqueta
+}
+
+function New-PythonPayload {
+  $pythonExe = Join-Path $PayloadDir 'python\python.exe'
+  if (Test-Path $pythonExe) {
+    Write-Host 'Python privado ya presente en payload\.'
+    return
+  }
+
+  $info = $Hashes.python
+  $instalador = Join-Path $DownloadsDir $info.file
+  Invoke-Descarga $info.url $instalador $info.sha256 'Python'
+
+  $destino = Join-Path $PayloadDir 'python'
+  if (Test-Path $destino) { Remove-Item $destino -Recurse -Force }
+  New-Item -ItemType Directory -Force -Path $PayloadDir | Out-Null
+
+  Write-Host 'Instalando Python privado (no se agrega al PATH)...'
+  $argumentos = '/quiet InstallAllUsers=0 TargetDir="{0}" Include_pip=1 Include_test=0 AssociateFiles=0 Shortcuts=0 PrependPath=0 SimpleInstall=1' -f $destino
+  Start-Process -FilePath $instalador -ArgumentList $argumentos -Wait -NoNewWindow
+
+  if (-not (Test-Path $pythonExe)) {
+    throw 'La instalación silenciosa de Python no dejó python.exe en payload\.'
+  }
+}
+
+function New-WinSwPayload {
+  $info = $Hashes.winsw
+  $descarga = Join-Path $DownloadsDir $info.file
+  Invoke-Descarga $info.url $descarga $info.sha256 'WinSW'
+  New-Item -ItemType Directory -Force -Path $PayloadDir | Out-Null
+  Copy-Item $descarga (Join-Path $PayloadDir 'WinSW.NET4.exe') -Force
+}
+
+function New-WheelsPayload {
+  $pythonExe = Join-Path $PayloadDir 'python\python.exe'
+  if (-not (Test-Path $pythonExe)) {
+    throw 'Falta python.exe en payload\. Ejecuta primero New-PythonPayload.'
+  }
+
+  $wheels = Join-Path $PayloadDir 'wheels'
+  if (Test-Path $wheels) { Remove-Item $wheels -Recurse -Force }
+  New-Item -ItemType Directory -Force -Path $wheels | Out-Null
+
+  Write-Host 'Descargando wheels de Windows...'
+  # requirements.txt es un freeze completo: --no-deps evita que pip evalúe
+  # marcadores del equipo de build (por ejemplo uvloop en Linux) y deja un
+  # conjunto exacto y reproducible para el equipo de destino.
+  & $pythonExe -m pip download --no-deps `
+    --platform win_amd64 --python-version 311 `
+    --implementation cp --abi cp311 --only-binary=:all: `
+    -r (Join-Path $BackendDir 'requirements.txt') `
+    -d $wheels
+  if ($LASTEXITCODE -ne 0) { throw 'pip download falló.' }
+}
+
+function New-FrontendBuild {
+  Assert-Comando 'npm'
+  $frontend = Join-Path $RepoRoot 'frontend'
+  Push-Location $frontend
+  try {
+    Write-Host 'Compilando frontend...'
+    npm ci
+    if ($LASTEXITCODE -ne 0) { throw 'npm ci falló.' }
+    npm run build
+    if ($LASTEXITCODE -ne 0) { throw 'npm run build falló.' }
+  }
+  finally { Pop-Location }
+
+  $static = Join-Path $BackendDir 'app\static'
+  if (Test-Path $static) { Remove-Item $static -Recurse -Force }
+  New-Item -ItemType Directory -Force -Path $static | Out-Null
+  Copy-Item (Join-Path $frontend 'dist\*') $static -Recurse -Force
+  Write-Host "SPA copiada a $static"
+}
+
+function Get-Iscc {
+  $comando = Get-Command iscc -ErrorAction SilentlyContinue
+  if ($comando) { return $comando.Source }
+
+  $candidatos = @(
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+    "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+    "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
+    "$env:ProgramFiles\Inno Setup 7\ISCC.exe"
+  )
+  foreach ($candidato in $candidatos) {
+    if ($candidato -and (Test-Path $candidato)) { return $candidato }
+  }
+  throw 'No se encontró ISCC.exe. Instala Inno Setup 6.7+ (o 7) o agregá iscc al PATH.'
+}
+
+function Limpiar-PyCache {
+  $codigo = @((Join-Path $BackendDir 'app'), (Join-Path $BackendDir 'scripts'))
+  Get-ChildItem -Path $codigo -Recurse -Directory -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -eq '__pycache__' } |
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+  Get-ChildItem -Path $codigo -Recurse -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Extension -in '.pyc', '.pyo' } |
+    Remove-Item -Force -ErrorAction SilentlyContinue
+}
+
+function Compilar-Setup {
+  $iscc = Get-Iscc
+  New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+  Write-Host 'Compilando setup.exe...'
+  & $iscc (Join-Path $InstallerDir 'servicio-comunitario.iss')
+  if ($LASTEXITCODE -ne 0) { throw 'ISCC falló.' }
+  Write-Host "Listo: $(Join-Path $OutputDir 'setup.exe')"
+}
+
+Write-Host '== Fase B: payload e instalador =='
+if (-not $OmitirFrontend) { New-FrontendBuild }
+New-PythonPayload
+New-WinSwPayload
+New-WheelsPayload
+Limpiar-PyCache
+if (-not $OmitirCompilacion) { Compilar-Setup }
