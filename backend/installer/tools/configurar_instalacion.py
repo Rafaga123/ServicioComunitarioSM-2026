@@ -1,0 +1,321 @@
+"""Deja lista una instalación de Windows: BD, .env, XML de WinSW y admin.
+
+El instalador (Inno Setup) escribe un JSON temporal con lo que completó en el
+asistente y llama a este script antes de iniciar el servicio. Así ninguna
+credencial viaja por la línea de comandos y el .env se genera en un solo lugar.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import secrets
+import subprocess
+import sys
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+import psycopg
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
+
+# Al ejecutarse como script, Python antepone installer/tools al sys.path.
+RAIZ_APP = Path(__file__).resolve().parents[2]
+if str(RAIZ_APP) not in sys.path:
+  sys.path.insert(0, str(RAIZ_APP))
+
+CAMPOS_OBLIGATORIOS = (
+  "datos_dir",
+  "app_dir",
+  "postgres_admin_user",
+  "postgres_admin_password",
+  "postgres_host",
+  "postgres_port",
+  "postgres_db",
+  "admin_usuario",
+  "admin_clave",
+  "servicio_hostname",
+  "servicio_ip",
+)
+
+
+def cargar_config(ruta: str | Path) -> dict:
+  """Lee y valida el JSON que produce el asistente del instalador."""
+  datos = json.loads(Path(ruta).read_text(encoding="utf-8"))
+  faltan = [campo for campo in CAMPOS_OBLIGATORIOS if not datos.get(campo)]
+  if faltan:
+    raise SystemExit(f"Faltan datos en la configuración: {', '.join(faltan)}")
+
+  try:
+    datos["postgres_port"] = int(datos["postgres_port"])
+    datos["servicio_port"] = int(datos.get("servicio_port", 8000))
+  except (TypeError, ValueError) as error:
+    raise SystemExit("Los puertos deben ser números enteros.") from error
+
+  if datos["postgres_port"] <= 0 or datos["servicio_port"] <= 0:
+    raise SystemExit("Los puertos deben ser mayores que cero.")
+
+  if len(str(datos["admin_clave"])) < 8:
+    raise SystemExit("La clave del administrador debe tener al menos 8 caracteres.")
+
+  datos.setdefault("app_db_user", "servicio_sm")
+  datos.setdefault("log_level", "info")
+  datos.setdefault("rotar_clave_app", False)
+  return datos
+
+
+def leer_env(ruta: Path) -> dict[str, str]:
+  """Lee un .env existente para preservar valores en actualizaciones."""
+  if not ruta.is_file():
+    return {}
+
+  valores: dict[str, str] = {}
+  for linea in ruta.read_text(encoding="utf-8").splitlines():
+    texto = linea.strip()
+    if not texto or texto.startswith("#") or "=" not in texto:
+      continue
+    clave, valor = texto.split("=", 1)
+    valores[clave.strip()] = valor.strip().strip('"')
+  return valores
+
+
+def secretos(env_actual: dict[str, str]) -> tuple[str, str]:
+  """Reutiliza los secretos existentes o genera unos nuevos."""
+  clave = env_actual.get("SECRET_KEY") or secrets.token_urlsafe(48)
+  if len(clave.encode("utf-8")) < 32:
+    raise SystemExit("El SECRET_KEY actual es demasiado corto; genera uno nuevo.")
+
+  password = env_actual.get("POSTGRES_PASSWORD") or secrets.token_urlsafe(24)
+  return clave, password
+
+
+def formatear_valor(valor: object) -> str:
+  """Escapa un valor para python-dotenv."""
+  texto = str(valor)
+  if any(caracter in texto for caracter in " \t#\"'"):
+    return '"' + texto.replace("\\", "\\\\").replace('"', '\\"') + '"'
+  return texto
+
+
+def construir_env(
+  config: dict,
+  secret_key: str,
+  password_app: str,
+  env_actual: dict[str, str] | None = None,
+) -> dict[str, str]:
+  """Arma el .env completo, conservando claves no administradas."""
+  datos = dict(env_actual or {})
+  datos.update(
+    {
+      "POSTGRES_USER": config["app_db_user"],
+      "POSTGRES_PASSWORD": password_app,
+      "POSTGRES_HOST": config["postgres_host"],
+      "POSTGRES_PORT": config["postgres_port"],
+      "POSTGRES_DB": config["postgres_db"],
+      "DEBUG": "False",
+      "STORAGE_ROOT": Path(config["datos_dir"], "archivos").as_posix(),
+      "REUTILIZAR_DOCUMENTOS_IGUALES": "True",
+      "SECRET_KEY": secret_key,
+      "ALGORITHM": "HS256",
+      "ACCESS_TOKEN_EXPIRE_MINUTES": "360",
+      "SERVICIO_HOSTNAME": config["servicio_hostname"],
+      "SERVICIO_IP": config["servicio_ip"],
+      "SERVICIO_PORT": config["servicio_port"],
+      "LOG_LEVEL": config["log_level"],
+      "INSTITUCION_NOMBRE": config.get(
+        "institucion_nombre", "UNIDAD EDUCATIVA PRIVADA SANTA MARTA"
+      ),
+      "LOGO_SANTA_MARTA_PATH": config.get(
+        "logo_path",
+        Path(config["app_dir"], "assets", "logo_santa_marta_grande.png").as_posix(),
+      ),
+    }
+  )
+  return datos
+
+
+def escribir_env(ruta: Path, datos: dict[str, str]) -> None:
+  """Escribe el .env con las claves administradas primero."""
+  preferidas = (
+    "POSTGRES_USER",
+    "POSTGRES_PASSWORD",
+    "POSTGRES_HOST",
+    "POSTGRES_PORT",
+    "POSTGRES_DB",
+    "DEBUG",
+    "STORAGE_ROOT",
+    "REUTILIZAR_DOCUMENTOS_IGUALES",
+    "SECRET_KEY",
+    "ALGORITHM",
+    "ACCESS_TOKEN_EXPIRE_MINUTES",
+    "SERVICIO_HOSTNAME",
+    "SERVICIO_IP",
+    "SERVICIO_PORT",
+    "LOG_LEVEL",
+    "INSTITUCION_NOMBRE",
+    "LOGO_SANTA_MARTA_PATH",
+  )
+  lineas = [
+    f"{clave}={formatear_valor(datos[clave])}"
+    for clave in preferidas
+    if clave in datos
+  ]
+  lineas += [
+    f"{clave}={formatear_valor(valor)}"
+    for clave, valor in datos.items()
+    if clave not in preferidas
+  ]
+  ruta.write_text("\n".join(lineas) + "\n", encoding="utf-8")
+  asegurar_permisos(ruta)
+
+
+def asegurar_permisos(ruta: Path) -> None:
+  """Solo Administradores y SYSTEM pueden leer el archivo sensible."""
+  if os.name == "nt":
+    subprocess.run(
+      [
+        "icacls",
+        str(ruta),
+        "/inheritance:r",
+        "/grant:r",
+        "*S-1-5-32-544:(F)",
+        "*S-1-5-18:(F)",
+      ],
+      capture_output=True,
+      check=False,
+    )
+  else:
+    os.chmod(ruta, 0o600)
+
+
+def preparar_bd(config: dict, password_app: str) -> None:
+  """Crea el rol y la base de datos si no existen."""
+  conninfo = make_conninfo(
+    host=config["postgres_host"],
+    port=config["postgres_port"],
+    user=config["postgres_admin_user"],
+    password=config["postgres_admin_password"],
+    dbname="postgres",
+  )
+  rol = config["app_db_user"]
+  base = config["postgres_db"]
+
+  with psycopg.connect(conninfo, autocommit=True) as conexion:
+    with conexion.cursor() as cursor:
+      cursor.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (rol,))
+      existe_rol = cursor.fetchone() is not None
+      if not existe_rol:
+        cursor.execute(
+          sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+            sql.Identifier(rol), sql.Literal(password_app)
+          )
+        )
+      elif config.get("rotar_clave_app"):
+        cursor.execute(
+          sql.SQL("ALTER ROLE {} WITH LOGIN PASSWORD {}").format(
+            sql.Identifier(rol), sql.Literal(password_app)
+          )
+        )
+
+      cursor.execute("SELECT 1 FROM pg_database WHERE datname = %s", (base,))
+      if not cursor.fetchone():
+        cursor.execute(
+          sql.SQL("CREATE DATABASE {} OWNER {}").format(
+            sql.Identifier(base), sql.Identifier(rol)
+          )
+        )
+
+
+def renderizar_xml(config: dict, ruta_env: Path) -> str:
+  """Rellena la plantilla de WinSW con las rutas de esta instalación."""
+  plantilla = Path(__file__).resolve().parents[1] / "winsw" / "servicio-comunitario.xml"
+  texto = plantilla.read_text(encoding="utf-8")
+  app_dir = Path(config["app_dir"])
+  datos_dir = Path(config["datos_dir"])
+  python = app_dir / (
+    ".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python"
+  )
+  reemplazos = {
+    "PYTHON_EXE": python.as_posix(),
+    "APP_DIR": app_dir.as_posix(),
+    "LOG_DIR": datos_dir.joinpath("logs").as_posix(),
+    "ENV_FILE": ruta_env.as_posix(),
+  }
+  for clave, valor in reemplazos.items():
+    texto = texto.replace("{{" + clave + "}}", escape(valor))
+  return texto
+
+
+def url_acceso(config: dict) -> str:
+  """Devuelve la URL que deben abrir las clientas."""
+  host = config["servicio_hostname"] or config["servicio_ip"]
+  return f"http://{host}:{config['servicio_port']}"
+
+
+def inicializar_y_crear_admin(config: dict, ruta_env: Path) -> bool:
+  """Crea esquema, semilla y administrador. Devuelve si creó el admin."""
+  os.environ["SERVICIO_ENV_FILE"] = str(ruta_env)
+
+  # Importaciones diferidas: config.py necesita el .env recién escrito.
+  from sqlmodel import Session, select
+
+  from app.models.db import Usuarios
+  from app.models.enums import RolesUsuario
+  from app.models.session import engine, inicializar_base_datos
+  from scripts.crear_admin import crear_admin
+
+  inicializar_base_datos()
+  with Session(engine) as sesion:
+    existe = sesion.exec(
+      select(Usuarios)
+      .where(Usuarios.rol == RolesUsuario.administrador)
+      .where(Usuarios.fecha_eliminacion.is_(None))
+    ).first()
+    if existe:
+      return False
+    crear_admin(sesion, config["admin_usuario"], config["admin_clave"])
+    return True
+
+
+def ejecutar(config: dict) -> dict:
+  """Ejecuta toda la configuración y devuelve un resumen."""
+  datos_dir = Path(config["datos_dir"])
+  app_dir = Path(config["app_dir"])
+  for carpeta in ("archivos", "logs", "backups"):
+    datos_dir.joinpath(carpeta).mkdir(parents=True, exist_ok=True)
+
+  ruta_env = datos_dir / ".env"
+  actual = leer_env(ruta_env)
+  secret_key, password_app = secretos(actual)
+
+  preparar_bd(config, password_app)
+  escribir_env(ruta_env, construir_env(config, secret_key, password_app, actual))
+
+  ruta_xml = app_dir / "servicio-comunitario.xml"
+  ruta_xml.parent.mkdir(parents=True, exist_ok=True)
+  ruta_xml.write_text(renderizar_xml(config, ruta_env), encoding="utf-8")
+
+  url = url_acceso(config)
+  datos_dir.joinpath("acceso.txt").write_text(url + "\n", encoding="utf-8")
+  admin_creado = inicializar_y_crear_admin(config, ruta_env)
+
+  return {
+    "ok": True,
+    "url": url,
+    "env_file": ruta_env.as_posix(),
+    "servicio_xml": ruta_xml.as_posix(),
+    "admin_creado": admin_creado,
+  }
+
+
+def main() -> None:
+  parser = argparse.ArgumentParser(description=__doc__)
+  parser.add_argument("--config", required=True, help="JSON con los datos del asistente")
+  argumentos = parser.parse_args()
+  resultado = ejecutar(cargar_config(argumentos.config))
+  print(json.dumps(resultado, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+  sys.exit(main())

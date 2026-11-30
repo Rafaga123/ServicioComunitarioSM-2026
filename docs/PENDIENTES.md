@@ -56,6 +56,10 @@ Estado al **2026-11-26**, rama `backend-dev`, Tareas 1, 2 y 3
 
 ## 3. Operativo / frontend (secundario)
 
+- [x] **Fase A del instalador** en `deploy-dev`: `SERVICIO_ENV_FILE`, SPA en
+      `app/static`, runner `python -m servicio` (un solo worker) y configurador
+      de BD/`.env`/WinSW/admin. Ver [`docs/DESPLIEGUE.md`](DESPLIEGUE.md).
+
 - [ ] Borrar manualmente la carpeta antigua `C:\sistema\...\general\`.
       No se migran PDFs viejos desde el código.
 - [ ] `npm audit`: 3 vulnerabilidades moderadas en `eslint`/`minimatch` sin

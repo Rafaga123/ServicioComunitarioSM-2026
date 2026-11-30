@@ -4,11 +4,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 # ruff: noqa: F401  # db registra los modelos en SQLModel.
 from app.core.cache import SinCacheMiddleware
+from app.core.config import FRONTEND_DIST
 from app.models import db
 from app.models.session import engine, inicializar_base_datos
 from app.routers import (
@@ -92,7 +94,10 @@ app.add_middleware(SinCacheMiddleware)
 
 @app.get("/")
 def get_root():
-  """Devuelve el estado básico del servicio."""
+  """Sirve la SPA compilada; sin ella, devuelve el estado básico."""
+  index = FRONTEND_DIST / "index.html"
+  if index.is_file():
+    return FileResponse(index)
   return {"status": "Ok"}
 
 
@@ -109,3 +114,35 @@ def health_check():
     )
 
   return {"status": "ok", "database": "ok"}
+
+
+@app.api_route(
+  "/{ruta:path}",
+  methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+  include_in_schema=False,
+)
+def frontend(ruta: str):
+  """Sirve archivos de la SPA y hace fallback a index.html para deep-links."""
+  if ruta.startswith(("api/", "docs", "redoc", "openapi.json", "health")):
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No encontrado")
+
+  raiz = FRONTEND_DIST.resolve()
+  if raiz.is_dir():
+    archivo = (raiz / ruta).resolve()
+    try:
+      archivo.relative_to(raiz)
+    except ValueError:
+      raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN, detail="Ruta no permitida"
+      ) from None
+    if archivo.is_file():
+      return FileResponse(archivo)
+
+    index = raiz / "index.html"
+    if index.is_file():
+      return FileResponse(index)
+
+  raise HTTPException(
+    status_code=status.HTTP_404_NOT_FOUND,
+    detail="Frontend no compilado en esta instalación",
+  )
