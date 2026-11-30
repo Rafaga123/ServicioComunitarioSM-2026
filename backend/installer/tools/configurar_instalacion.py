@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -227,21 +228,41 @@ def escribir_env(ruta: Path, datos: dict[str, str]) -> None:
   asegurar_permisos(ruta)
 
 
+def _sid_usuario_actual() -> str | None:
+  """Devuelve el SID del usuario que ejecuta el instalador, si es Windows."""
+  if os.name != "nt":
+    return None
+  resultado = subprocess.run(
+    ["whoami", "/user"], capture_output=True, check=False
+  )
+  # whoami escribe en la codepage del sistema; el SID es ASCII, así que basta
+  # con ignorar los bytes no decodificables del encabezado en español.
+  salida = resultado.stdout.decode("utf-8", errors="ignore")
+  hallazgo = re.search(r"S-1-\d+(?:-\d+)+", salida)
+  return hallazgo.group(0) if hallazgo else None
+
+
 def asegurar_permisos(ruta: Path) -> None:
-  """Solo Administradores y SYSTEM pueden leer el archivo sensible."""
+  """Solo el instalador, Administradores y SYSTEM pueden leer el archivo sensible.
+
+  El propio configurador vuelve a leer el .env justo después de escribirlo
+  (para inicializar la BD), así que hay que conservar acceso para el usuario
+  que ejecuta el instalador. Si solo se dejan Administradores y SYSTEM, un
+  proceso sin token elevado no puede leerlo y la configuración falla.
+  """
   if os.name == "nt":
-    subprocess.run(
-      [
-        "icacls",
-        str(ruta),
-        "/inheritance:r",
-        "/grant:r",
-        "*S-1-5-32-544:(F)",
-        "*S-1-5-18:(F)",
-      ],
-      capture_output=True,
-      check=False,
-    )
+    argumentos = [
+      "icacls",
+      str(ruta),
+      "/inheritance:r",
+      "/grant:r",
+      "*S-1-5-32-544:(F)",
+      "*S-1-5-18:(F)",
+    ]
+    sid = _sid_usuario_actual()
+    if sid:
+      argumentos.append(f"*{sid}:(F)")
+    subprocess.run(argumentos, capture_output=True, check=False)
   else:
     os.chmod(ruta, 0o600)
 
@@ -302,6 +323,47 @@ def preparar_bd(config: dict, password_app: str) -> None:
       cursor.execute(
         sql.SQL("GRANT CREATE ON SCHEMA public TO {}").format(sql.Identifier(rol))
       )
+      _transferir_propiedad_objetos(cursor, config["postgres_admin_user"], rol)
+
+
+def _transferir_propiedad_objetos(cursor, administrador: str, rol: str) -> None:
+  """Hace dueño de los objetos de la app al rol del servicio.
+
+  Cuando el instalador apunta a una base ya existente (por ejemplo la de
+  desarrollo), las tablas y enums pertenecen al administrador. Las migraciones
+  ejecutan ALTER TABLE/ALTER TYPE y PostgreSQL exige ser dueño, así que un
+  simple GRANT no basta. Se transferen solo objetos del esquema public que
+  sean propiedad del administrador, sin tocar objetos compartidos del cluster.
+  """
+  cursor.execute(
+    """
+    SELECT 'TABLE'::text AS tipo, tablename AS nombre
+      FROM pg_tables
+     WHERE schemaname = 'public' AND tableowner = %s
+    UNION ALL
+    SELECT 'VIEW'::text, viewname
+      FROM pg_views
+     WHERE schemaname = 'public' AND viewowner = %s
+    UNION ALL
+    SELECT 'TYPE'::text, typname
+      FROM pg_type AS t
+      JOIN pg_namespace AS n ON n.oid = t.typnamespace
+     WHERE n.nspname = 'public' AND t.typtype IN ('e', 'd')
+       AND pg_get_userbyid(t.typowner) = %s
+    ORDER BY 1, 2
+    """,
+    (administrador, administrador, administrador),
+  )
+  objetos = cursor.fetchall()
+  for tipo, nombre in objetos:
+    cursor.execute(
+      sql.SQL("ALTER {} {}.{} OWNER TO {}").format(
+        sql.SQL(tipo),
+        sql.Identifier("public"),
+        sql.Identifier(nombre),
+        sql.Identifier(rol),
+      )
+    )
 
 
 def renderizar_xml(config: dict, ruta_env: Path) -> str:

@@ -8,6 +8,16 @@
 #define DefaultDataDir "C:\ServicioComunitario\datos"
 #define ServiceId "servicio-comunitario-sm"
 
+; El icono de bandeja es un EXE propio (aparece con nombre en el Administrador
+; de tareas). Si no se pudo compilar, se usa el script de PowerShell.
+#if FileExists('payload\ServicioComunitarioBandeja.exe')
+  #define BandejaExe '{app}\ServicioComunitarioBandeja.exe'
+  #define BandejaArgs '"{code:GetDataDir}"'
+#else
+  #define BandejaExe '{sys}\WindowsPowerShell\v1.0\powershell.exe'
+  #define BandejaArgs '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\tools\bandeja.ps1"" ""{code:GetDataDir}""'
+#endif
+
 [Setup]
 AppId={{DDCF3808-CEF1-473C-B076-898922F63E24}
 AppName={#AppName}
@@ -24,7 +34,10 @@ OutputBaseFilename=setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayIcon={app}\app\assets\logo_santa_marta_grande.png
+#if FileExists('payload\logo_santa_marta.ico')
+SetupIconFile=payload\logo_santa_marta.ico
+#endif
+UninstallDisplayIcon={app}\app\assets\logo_santa_marta.ico
 ChangesAssociations=no
 
 [Languages]
@@ -50,17 +63,28 @@ Source: winsw\servicio-comunitario.xml; DestDir: {app}\app\installer\winsw; Flag
 Source: payload\python\*; DestDir: {app}\python; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: payload\wheels\*; DestDir: {app}\wheels; Flags: recursesubdirs ignoreversion
 Source: payload\WinSW.NET4.exe; DestDir: {app}; Flags: ignoreversion
+Source: payload\ServicioComunitarioBandeja.exe; DestDir: {app}; Flags: ignoreversion skipifsourcedoesntexist
+Source: payload\logo_santa_marta.ico; DestDir: {app}\app\assets; Flags: ignoreversion skipifsourcedoesntexist
 Source: tools\abrir.cmd; DestDir: {app}\tools; Flags: ignoreversion
+Source: tools\bandeja.ps1; DestDir: {app}\tools; Flags: ignoreversion
+Source: tools\permisos_servicio.ps1; DestDir: {app}\tools; Flags: ignoreversion
 
 [Icons]
-Name: {group}\Servicio Comunitario; Filename: {app}\tools\abrir.cmd; Parameters: "{code:GetDataDir}"; Comment: Abre el sistema en el navegador
-Name: {group}\Estado del servicio; Filename: {sys}\services.msc; Comment: Ver el servicio de Windows
-Name: {group}\Desinstalar; Filename: {uninstallexe}
+Name: {group}\Servicio Comunitario; Filename: {app}\tools\abrir.cmd; Parameters: "{code:GetDataDir}"; Comment: Abre el sistema en el navegador; IconFilename: {app}\app\assets\logo_santa_marta.ico; IconIndex: 0
+Name: {autodesktop}\Servicio Comunitario; Filename: {app}\tools\abrir.cmd; Parameters: "{code:GetDataDir}"; Comment: Abre el sistema en el navegador; IconFilename: {app}\app\assets\logo_santa_marta.ico; IconIndex: 0
+Name: {commonstartup}\Servicio Comunitario (bandeja); Filename: {#BandejaExe}; Parameters: {#BandejaArgs}; Comment: Controla el servicio desde la bandeja; IconFilename: {app}\app\assets\logo_santa_marta.ico; IconIndex: 0
+Name: {group}\Estado del servicio; Filename: {sys}\services.msc; Comment: Ver el servicio de Windows; IconFilename: {app}\app\assets\logo_santa_marta.ico; IconIndex: 0
+Name: {group}\Desinstalar; Filename: {uninstallexe}; IconFilename: {app}\app\assets\logo_santa_marta.ico; IconIndex: 0
 
 [Run]
 Filename: {app}\tools\abrir.cmd; Parameters: "{code:GetDataDir}"; Description: Abrir Servicio Comunitario; Flags: nowait postinstall skipifsilent
+; Arranca el icono en la sesión del usuario apenas termina la instalación,
+; sin exigir cerrar sesión. runasoriginaluser evita que quede elevado.
+Filename: {#BandejaExe}; Parameters: {#BandejaArgs}; Description: Mostrar icono en la bandeja; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
+; Cerramos el icono antes de borrar el EXE (si no, queda en la bandeja).
+Filename: {sys}\taskkill.exe; Parameters: "/IM ServicioComunitarioBandeja.exe /F"; Flags: skipifdoesntexist runhidden; RunOnceId: kill-bandeja
 ; WinSW busca WinSW.NET4.xml junto al ejecutable e ignora la ruta pasada como argumento.
 Filename: {app}\WinSW.NET4.exe; Parameters: "stop"; Flags: runhidden; RunOnceId: stop-servicio
 Filename: {app}\WinSW.NET4.exe; Parameters: "uninstall"; Flags: runhidden; RunOnceId: uninstall-servicio
@@ -205,6 +229,10 @@ begin
 
   if CurStep = ssInstall then
   begin
+    // Cerramos un icono viejo para poder reemplazar el EXE en actualizaciones.
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM ServicioComunitarioBandeja.exe /F',
+      '', SW_HIDE, ewWaitUntilTerminated, Codigo);
+
     if ServicioExiste then
       Exec(ExpandConstant('{app}\WinSW.NET4.exe'), 'stop',
         '', SW_HIDE, ewWaitUntilTerminated, Codigo);
@@ -266,6 +294,14 @@ begin
 
     Exec(ExpandConstant('{app}\WinSW.NET4.exe'), 'start',
       '', SW_HIDE, ewWaitUntilTerminated, Codigo);
+
+    // Permite detener/iniciar el servicio desde el icono de bandeja sin elevación.
+    Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -ExecutionPolicy Bypass -File "' +
+      ExpandConstant('{app}\tools\permisos_servicio.ps1') + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, Codigo);
+    if Codigo <> 0 then
+      MsgBox('No se pudieron configurar los permisos del icono de bandeja.', mbError, MB_OK);
   end;
 end;
 

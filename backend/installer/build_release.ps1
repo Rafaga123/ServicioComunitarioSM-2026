@@ -97,6 +97,56 @@ function New-WheelsPayload {
   if ($LASTEXITCODE -ne 0) { throw 'pip download falló.' }
 }
 
+function New-Icono {
+  Add-Type -AssemblyName System.Drawing
+  $origen = Join-Path $BackendDir 'app\assets\logo_santa_marta_grande.png'
+  $destino = Join-Path $PayloadDir 'logo_santa_marta.ico'
+  if (-not (Test-Path $origen)) { throw "Falta el logo: $origen" }
+  New-Item -ItemType Directory -Force -Path $PayloadDir | Out-Null
+
+  Add-Type -Path (Join-Path $InstallerDir 'tools\Icono.cs') `
+    -ReferencedAssemblies System.Drawing -ErrorAction Stop
+  [ServicioComunitario.Icono]::Convertir($origen, $destino)
+
+  # Validamos que el ICO se pueda abrir antes de usarlo en csc y en ISCC.
+  $ico = New-Object System.Drawing.Icon($destino)
+  try { $tamano = "$($ico.Width)x$($ico.Height)" }
+  finally { $ico.Dispose() }
+  Write-Host "Icono generado: $destino ($tamano, $([math]::Round((Get-Item $destino).Length/1KB,1)) KB)"
+}
+
+function New-BandejaExe {
+  $destino = Join-Path $PayloadDir 'ServicioComunitarioBandeja.exe'
+  $codigo = Join-Path $InstallerDir 'tools\Bandeja.cs'
+  $ico = Join-Path $PayloadDir 'logo_santa_marta.ico'
+  if (-not (Test-Path $codigo)) {
+    throw "Falta el código fuente de la bandeja: $codigo"
+  }
+
+  # Windows incluye .NET Framework 4.x; si por alguna razón no está, el .iss
+  # usa bandeja.ps1 como alternativa.
+  $csc = @(
+    "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe",
+    "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+  ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+
+  if (-not $csc) {
+    Write-Host 'No hay csc de .NET Framework; se usará bandeja.ps1.'
+    if (Test-Path $destino) { Remove-Item $destino -Force }
+    return
+  }
+
+  $argumentos = @('/nologo', '/target:winexe', "/out:`"$destino`"",
+    '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.ServiceProcess.dll')
+  if (Test-Path $ico) { $argumentos += "/win32icon:`"$ico`"" }
+  $argumentos += "`"$codigo`""
+  & $csc @argumentos
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $destino)) {
+    throw 'No se pudo compilar el icono de bandeja.'
+  }
+  Write-Host "Bandeja compilada: $destino"
+}
+
 function New-FrontendBuild {
   Assert-Comando 'npm'
   $frontend = Join-Path $RepoRoot 'frontend'
@@ -117,7 +167,7 @@ function New-FrontendBuild {
   Write-Host "SPA copiada a $static"
 }
 
-function Get-Iscc {
+function Find-Iscc {
   $comando = Get-Command iscc -ErrorAction SilentlyContinue
   if ($comando) { return $comando.Source }
 
@@ -132,7 +182,41 @@ function Get-Iscc {
   foreach ($candidato in $candidatos) {
     if ($candidato -and (Test-Path $candidato)) { return $candidato }
   }
-  throw 'No se encontró ISCC.exe. Instala Inno Setup 6.7+ (o 7) o agregá iscc al PATH.'
+  return $null
+}
+
+function Install-InnoSetup {
+  $info = $Hashes.inno
+  Write-Host "No se encontró ISCC.exe; instalando Inno Setup $($info.version)..."
+
+  $winget = Get-Command winget -ErrorAction SilentlyContinue
+  if ($winget) {
+    Write-Host 'Probando con winget...'
+    & $winget.Source install --id JRSoftware.InnoSetup --exact `
+      --version $info.version --accept-package-agreements --accept-source-agreements `
+      | Out-Host
+    $encontrado = Find-Iscc
+    if ($encontrado) { return $encontrado }
+    Write-Host 'winget no dejó ISCC.exe visible; probando el instalador directo...'
+  }
+
+  $descarga = Join-Path $DownloadsDir $info.file
+  Invoke-Descarga $info.url $descarga $info.sha256 'Inno Setup'
+  Start-Process -FilePath $descarga `
+    -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' `
+    -Wait -NoNewWindow
+
+  $encontrado = Find-Iscc
+  if (-not $encontrado) {
+    throw 'No se pudo instalar Inno Setup. Instalalo manualmente o agregá iscc al PATH.'
+  }
+  return $encontrado
+}
+
+function Get-Iscc {
+  $encontrado = Find-Iscc
+  if ($encontrado) { return $encontrado }
+  return Install-InnoSetup
 }
 
 function Limpiar-PyCache {
@@ -159,5 +243,7 @@ if (-not $OmitirFrontend) { New-FrontendBuild }
 New-PythonPayload
 New-WinSwPayload
 New-WheelsPayload
+New-Icono
+New-BandejaExe
 Limpiar-PyCache
 if (-not $OmitirCompilacion) { Compilar-Setup }
