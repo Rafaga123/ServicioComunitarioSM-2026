@@ -27,6 +27,7 @@ from app.models.db import (
   Docentes,
   Grados,
   Horarios,
+  PeriodosLectivos,
   Secciones,
   Usuarios,
 )
@@ -46,9 +47,51 @@ USUARIOS_PRUEBA = (
 )
 
 
+def asegurar_periodos_lectivos(session: Session, contenido_sql: str) -> list[int]:
+  """Precrea los periodos por nivel que el seed histórico da por activos.
+
+  El SQL de nóminas inserta `periodos_lectivos` sin `nivel`, columna que hoy es
+  NOT NULL y única por (anio, nivel). Al crear ambos niveles primero, ese INSERT
+  queda como no-op y el resto del seed se ejecuta sin violaciones.
+  """
+  anios = sorted(
+    {
+      int(hallazgo.group(1))
+      for hallazgo in re.finditer(
+        r"INSERT\s+INTO\s+periodos_lectivos\b.*?\bSELECT\s+(\d{4})\b",
+        contenido_sql,
+        re.IGNORECASE | re.DOTALL,
+      )
+    }
+  )
+  if not anios:
+    return []
+
+  for anio in anios:
+    for nivel in en.NivelEducativo:
+      periodo = session.exec(
+        select(PeriodosLectivos).where(
+          PeriodosLectivos.anio == anio,
+          PeriodosLectivos.nivel == nivel,
+        )
+      ).first()
+      if periodo is None:
+        session.add(
+          PeriodosLectivos(anio=anio, nivel=nivel, activo=True, cerrado=False)
+        )
+      elif periodo.fecha_eliminacion is not None:
+        periodo.fecha_eliminacion = None
+        periodo.activo = True
+      elif not periodo.cerrado:
+        periodo.activo = True
+  session.commit()
+  return anios
+
+
 def ejecutar_seed(session: Session, ruta_sql: Path) -> int:
   """Ejecuta el SQL adaptado en una sola transacción y devuelve el total de INSERT."""
   contenido = ruta_sql.read_text(encoding="utf-8")
+  asegurar_periodos_lectivos(session, contenido)
   lineas = [
     linea
     for linea in contenido.splitlines(keepends=True)
