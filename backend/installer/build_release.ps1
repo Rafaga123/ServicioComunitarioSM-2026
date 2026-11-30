@@ -117,7 +117,7 @@ function New-FrontendBuild {
   Write-Host "SPA copiada a $static"
 }
 
-function Get-Iscc {
+function Find-Iscc {
   $comando = Get-Command iscc -ErrorAction SilentlyContinue
   if ($comando) { return $comando.Source }
 
@@ -132,7 +132,41 @@ function Get-Iscc {
   foreach ($candidato in $candidatos) {
     if ($candidato -and (Test-Path $candidato)) { return $candidato }
   }
-  throw 'No se encontró ISCC.exe. Instala Inno Setup 6.7+ (o 7) o agregá iscc al PATH.'
+  return $null
+}
+
+function Install-InnoSetup {
+  $info = $Hashes.inno
+  Write-Host "No se encontró ISCC.exe; instalando Inno Setup $($info.version)..."
+
+  $winget = Get-Command winget -ErrorAction SilentlyContinue
+  if ($winget) {
+    Write-Host 'Probando con winget...'
+    & $winget.Source install --id JRSoftware.InnoSetup --exact `
+      --version $info.version --accept-package-agreements --accept-source-agreements `
+      | Out-Host
+    $encontrado = Find-Iscc
+    if ($encontrado) { return $encontrado }
+    Write-Host 'winget no dejó ISCC.exe visible; probando el instalador directo...'
+  }
+
+  $descarga = Join-Path $DownloadsDir $info.file
+  Invoke-Descarga $info.url $descarga $info.sha256 'Inno Setup'
+  Start-Process -FilePath $descarga `
+    -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' `
+    -Wait -NoNewWindow
+
+  $encontrado = Find-Iscc
+  if (-not $encontrado) {
+    throw 'No se pudo instalar Inno Setup. Instalalo manualmente o agregá iscc al PATH.'
+  }
+  return $encontrado
+}
+
+function Get-Iscc {
+  $encontrado = Find-Iscc
+  if ($encontrado) { return $encontrado }
+  return Install-InnoSetup
 }
 
 function Limpiar-PyCache {

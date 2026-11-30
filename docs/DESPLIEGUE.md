@@ -87,7 +87,7 @@ La clave de `postgres` solo se usa para crear el rol; **no se guarda** en el `.e
 
 ## Construcción de `setup.exe`
 
-En una PC Windows con acceso a internet, Node/npm e Inno Setup 6.7+ (o 7):
+En una PC Windows con acceso a internet y Node/npm (Inno Setup 6.7+ se instala automáticamente si no está):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File backend\installer\build_release.ps1
@@ -100,9 +100,9 @@ El script hace, en orden:
 3. Descarga WinSW 2.12.0 (`WinSW.NET4.exe`).
 4. Descarga los 67 wheels de Windows desde `requirements.txt` con `--no-deps` (el archivo es un freeze completo; así no se evalúan marcadores del equipo de build).
 5. Limpia `__pycache__` y `.pyc`/`.pyo` del código que se va a copiar.
-6. Compila `installer/servicio-comunitario.iss` con `iscc`.
+6. Compila `installer/servicio-comunitario.iss` con `iscc`. Si no hay `ISCC.exe`, el script instala Inno Setup 6.7.3 con winget; si winget no está disponible, descarga el instalador oficial y lo ejecuta en modo silencioso.
 
-Los SHA256 esperados de Python y WinSW están en `backend/installer/hashes.json` y se verifican antes de usarlos. El resultado es:
+Los SHA256 esperados de Python, WinSW e Inno Setup están en `backend/installer/hashes.json` y se verifican antes de usarlos. El resultado es:
 
 ```text
 backend/installer/output/setup.exe
