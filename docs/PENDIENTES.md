@@ -56,6 +56,16 @@ Estado al **2026-11-26**, rama `backend-dev`, Tareas 1, 2 y 3
 
 ## 3. Operativo / frontend (secundario)
 
+- [x] **Fase A del instalador** en `deploy-dev`: `SERVICIO_ENV_FILE`, SPA en
+      `app/static`, runner `python -m servicio` (un solo worker) y configurador
+      de BD/`.env`/WinSW/admin. Ver [`docs/DESPLIEGUE.md`](DESPLIEGUE.md).
+- [x] **Fase B del instalador** en `deploy-dev`: `hashes.json`, payload offline
+      (Python 3.11.9 privado, WinSW 2.12.0 y wheels), `build_release.ps1`,
+      `servicio-comunitario.iss` y acceso automático a Tailscale. Falta compilar
+      y probar `setup.exe` en Windows.
+
+- [ ] Compilar `setup.exe` en la PC Windows del usuario y probar instalación,
+      upgrade y desinstalación antes de llevarlo a producción.
 - [ ] Borrar manualmente la carpeta antigua `C:\sistema\...\general\`.
       No se migran PDFs viejos desde el código.
 - [ ] `npm audit`: 3 vulnerabilidades moderadas en `eslint`/`minimatch` sin

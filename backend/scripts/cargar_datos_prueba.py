@@ -169,20 +169,33 @@ def cargar_datos_prueba(
   ruta_json: Path = RUTA_JSON,
   clave: str = CLAVE_PRUEBA_DEFECTO,
   actualizar_horarios: bool = True,
+  incluir_usuarios_prueba: bool = True,
 ) -> dict:
-  """Carga todo en orden de dependencias. Puede ejecutarse las veces que haga falta."""
+  """Carga todo en orden de dependencias. Puede ejecutarse las veces que haga falta.
+
+  `incluir_usuarios_prueba=False` deja de crear los tres usuarios de prueba;
+  lo usa el script de carga de producción.
+  """
   faltantes = [str(r) for r in (ruta_sql, ruta_json) if not r.is_file()]
   if faltantes:
     raise FileNotFoundError("Faltan datos locales de nóminas: " + ", ".join(faltantes))
 
-  grados, bloques = sembrar_datos(session)
+  grados, bloques, articulos = sembrar_datos(session)
   inserciones = ejecutar_seed(session, ruta_sql)
   horarios = cargar_horarios(session, ruta_json, actualizar_horarios)
   docentes = reclasificar_docentes_sin_materias(session)
-  usuarios = crear_usuarios_prueba(session, clave)
+  usuarios = (
+    crear_usuarios_prueba(session, clave)
+    if incluir_usuarios_prueba
+    else {"creados": 0, "existentes": 0}
+  )
 
   return {
-    "catalogo": {"grados_nuevos": grados, "bloques_nuevos": bloques},
+    "catalogo": {
+      "grados_nuevos": grados,
+      "bloques_nuevos": bloques,
+      "articulos_nuevos": articulos,
+    },
     "sql_inserciones": inserciones,
     "horarios": horarios,
     "docentes": docentes,
@@ -244,6 +257,7 @@ def main() -> None:
       ruta_json=args.json,
       clave=args.clave,
       actualizar_horarios=not args.no_actualizar_horarios,
+      incluir_usuarios_prueba=True,
     )
 
   catalogo = resumen["catalogo"]
@@ -251,8 +265,9 @@ def main() -> None:
   docentes = resumen["docentes"]
   usuarios = resumen["usuarios"]
   print(
-    f"Catálogo base: {catalogo['grados_nuevos']} grados y "
-    f"{catalogo['bloques_nuevos']} bloques nuevos"
+    f"Catálogo base: {catalogo['grados_nuevos']} grados, "
+    f"{catalogo['bloques_nuevos']} bloques y "
+    f"{catalogo['articulos_nuevos']} artículos nuevos"
   )
   print(f"SQL: {resumen['sql_inserciones']} INSERT ejecutados (idempotente)")
   print(

@@ -1,0 +1,155 @@
+# Despliegue e instalador
+
+El backend ya está preparado para correrse como servicio de Windows (Fase A) y el proyecto tiene el script completo para generar `setup.exe` con Inno Setup (Fase B). El ejecutable **todavía no está compilado**: eso se hace en una PC Windows con `build_release.ps1`.
+
+## Arquitectura prevista
+
+```text
+C:\Program Files\ServicioComunitario\
+  app\                        # código, sin subnivel "app"
+    main.py, servicio.py, ...
+    static\                   # copia de frontend/dist
+    assets\                   # logo y plantillas PDF
+    scripts\
+    installer\tools\          # configurador
+    installer\winsw\          # plantilla XML
+    .venv\
+    servicio-comunitario.xml
+  python\                     # Python privado, offline
+  wheels\                     # dependencias offline
+  WinSW.NET4.exe
+  tools\abrir.cmd
+
+C:\ServicioComunitario\datos\
+  .env                        # secretos y configuración; se conserva en upgrades
+  archivos\                   # STORAGE_ROOT
+  logs\
+  backups\
+  acceso.txt                  # URL final para las clientas
+```
+
+Python no se instala globalmente ni se descarga en la PC de la institución: viaja dentro del instalador.
+
+## Variables nuevas
+
+| Variable | Default | Uso |
+| --- | --- | --- |
+| `SERVICIO_ENV_FILE` | — | El servicio de Windows indica qué `.env` leer. La app lo respeta antes de buscar el `.env` local. |
+| `FRONTEND_DIST` | `app/static` | Carpeta con la SPA compilada. No hace falta definirla en producción. |
+| `SERVICIO_HOSTNAME` | vacío | Nombre MagicDNS de Tailscale (`servidor-servicio`). Se resuelve al arrancar. |
+| `SERVICIO_IP` | `127.0.0.1` | IP de Tailscale guardada; fallback si el nombre no resuelve. |
+| `SERVICIO_PORT` | `8000` | Puerto de escucha. |
+| `LOG_LEVEL` | `info` | Nivel de log de uvicorn. |
+
+El backend sirve la SPA desde `app/static`. Si la carpeta no existe, `/` sigue respondiendo `{"status":"Ok"}` y las rutas `/api`, `/health`, `/docs` y `/redoc` no se ven afectadas. Los deep-links caen a `index.html`.
+
+## Servicio
+
+```bash
+python -m servicio
+```
+
+El módulo `app/servicio.py` resuelve `SERVICIO_HOSTNAME` con `socket.gethostbyname()` al iniciar, usa `SERVICIO_IP` si falla y siempre arranca uvicorn con `workers=1`. Un solo worker es obligatorio porque el límite de login y las revocaciones de token viven en memoria por proceso.
+
+## Configurador
+
+`backend/installer/tools/configurar_instalacion.py` recibe un JSON con los datos del asistente del instalador y:
+
+1. Verifica la conexión a PostgreSQL y crea el rol `servicio_sm` y la BD si faltan.
+2. Genera `SECRET_KEY` y la clave del rol, o las reutiliza si ya existe `.env`.
+3. Detecta nombre MagicDNS e IP desde `tailscale.exe` si el asistente los dejó vacíos.
+4. Escribe `datos/.env` con permisos restringidos (`icacls` en Windows, `0600` en pruebas).
+5. Genera `servicio-comunitario.xml` desde la plantilla de `installer/winsw/`.
+6. Escribe `datos/acceso.txt` con la URL final.
+7. Crea el esquema, la semilla y el administrador inicial si no existen.
+
+Ejemplo de JSON de entrada:
+
+```json
+{
+  "datos_dir": "C:/ServicioComunitario/datos",
+  "app_dir": "C:/Program Files/ServicioComunitario/app",
+  "postgres_admin_user": "postgres",
+  "postgres_admin_password": "clave-del-administrador",
+  "postgres_host": "127.0.0.1",
+  "postgres_port": 5432,
+  "postgres_db": "database",
+  "admin_usuario": "admin",
+  "admin_clave": "clave-larga-del-admin",
+  "servicio_hostname": "servidor-servicio",
+  "servicio_ip": "100.x.y.z",
+  "servicio_port": 8000,
+  "log_level": "info"
+}
+```
+
+La clave de `postgres` solo se usa para crear el rol; **no se guarda** en el `.env`.
+
+## Construcción de `setup.exe`
+
+En una PC Windows con acceso a internet, Node/npm e Inno Setup 6.7+ (o 7):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File backend\installer\build_release.ps1
+```
+
+El script hace, en orden:
+
+1. `npm ci` + `npm run build` y copia `frontend/dist` a `backend/app/static`.
+2. Descarga Python 3.11.9 y lo instala de forma silenciosa dentro de `installer/payload/python`, sin agregarlo al PATH ni crear accesos directos.
+3. Descarga WinSW 2.12.0 (`WinSW.NET4.exe`).
+4. Descarga los 67 wheels de Windows desde `requirements.txt` con `--no-deps` (el archivo es un freeze completo; así no se evalúan marcadores del equipo de build).
+5. Limpia `__pycache__` y `.pyc`/`.pyo` del código que se va a copiar.
+6. Compila `installer/servicio-comunitario.iss` con `iscc`.
+
+Los SHA256 esperados de Python y WinSW están en `backend/installer/hashes.json` y se verifican antes de usarlos. El resultado es:
+
+```text
+backend/installer/output/setup.exe
+```
+
+Para iterar sin recompilar el frontend o sin llamar a Inno Setup:
+
+```powershell
+...build_release.ps1 -OmitirFrontend
+...build_release.ps1 -OmitirCompilacion
+```
+
+`installer/payload`, `installer/_downloads`, `installer/output` y `app/static` están ignorados por Git.
+
+## Instalación en el servidor
+
+1. PostgreSQL ya corriendo como servicio de Windows.
+2. Tailscale conectado al tailnet, con MagicDNS activo.
+3. Ejecutar `setup.exe` como Administrador.
+
+El asistente pide, en este orden:
+
+- carpeta de datos (default `C:\ServicioComunitario\datos`);
+- host, puerto, BD, usuario y clave de `postgres`;
+- nombre MagicDNS e IP de Tailscale (se pueden dejar vacíos: se detectan en el equipo);
+- usuario y clave del administrador inicial.
+
+Después el instalador crea el `.venv`, instala los wheels sin internet, escribe el `.env`, crea/verifica el rol y la BD, crea el admin si no hay uno, instala el servicio de Windows con WinSW y lo inicia.
+
+La URL que deben abrir las clientas queda en `C:\ServicioComunitario\datos\acceso.txt`, por ejemplo:
+
+```text
+http://servidor-servicio:8000
+```
+
+## Actualizaciones y desinstalación
+
+- Al volver a ejecutar `setup.exe`, se detiene el servicio, se reemplaza el código y la SPA, y se conserva la carpeta de datos. El `.env` y sus secretos no se sobrescriben; si ya existe un administrador, no se crea otro.
+- El menú *Estado del servicio* abre `services.msc`; el nombre del servicio es `servicio-comunitario-sm`.
+- Al desinstalar se detiene y quita el servicio. Se pregunta si además se debe borrar la carpeta de datos (incluye `.env`, PDFs y adjuntos).
+
+## Verificación rápida
+
+```powershell
+curl http://servidor-servicio:8000/health
+```
+
+También se puede revisar `C:\ServicioComunitario\datos\logs` y el visor de eventos. Las computadoras clientes solo necesitan Tailscale y abrir la URL de `acceso.txt`.
+
+HTTPS con `tailscale cert` queda como mejora opcional posterior.
