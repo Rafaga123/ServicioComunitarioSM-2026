@@ -130,7 +130,7 @@ El asistente pide, en este orden:
 - nombre MagicDNS e IP de Tailscale (se pueden dejar vacíos: se detectan en el equipo);
 - usuario y clave del administrador inicial.
 
-Después el instalador crea el `.venv`, instala los wheels sin internet, escribe el `.env`, crea/verifica el rol y la BD, crea el admin si no hay uno, instala el servicio de Windows con WinSW y lo inicia.
+Después el instalador crea el `.venv`, instala los wheels sin internet, escribe el `.env`, crea/verifica el rol y la BD, crea el admin si no hay uno, instala el servicio de Windows con WinSW y lo inicia. También crea un acceso directo en la carpeta **Inicio → Inicio** para mostrar un ícono en la bandeja del sistema (flechita de la barra de tareas) con el menú *Abrir sistema*, *Detener servicio*, *Iniciar servicio* y *Salir*. Para que cualquier usuario pueda controlarlo sin elevación, se da permiso `SERVICE_START`/`SERVICE_STOP` al grupo Usuarios.
 
 La URL que deben abrir las clientas queda en `C:\ServicioComunitario\datos\acceso.txt`, por ejemplo:
 

@@ -51,9 +51,12 @@ Source: payload\python\*; DestDir: {app}\python; Flags: recursesubdirs createall
 Source: payload\wheels\*; DestDir: {app}\wheels; Flags: recursesubdirs ignoreversion
 Source: payload\WinSW.NET4.exe; DestDir: {app}; Flags: ignoreversion
 Source: tools\abrir.cmd; DestDir: {app}\tools; Flags: ignoreversion
+Source: tools\bandeja.ps1; DestDir: {app}\tools; Flags: ignoreversion
+Source: tools\permisos_servicio.ps1; DestDir: {app}\tools; Flags: ignoreversion
 
 [Icons]
 Name: {group}\Servicio Comunitario; Filename: {app}\tools\abrir.cmd; Parameters: "{code:GetDataDir}"; Comment: Abre el sistema en el navegador
+Name: {commonstartup}\Servicio Comunitario (bandeja); Filename: {sys}\WindowsPowerShell\v1.0\powershell.exe; Parameters: "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\tools\bandeja.ps1"" ""{code:GetDataDir}"""; Comment: Controla el servicio desde la bandeja
 Name: {group}\Estado del servicio; Filename: {sys}\services.msc; Comment: Ver el servicio de Windows
 Name: {group}\Desinstalar; Filename: {uninstallexe}
 
@@ -266,6 +269,14 @@ begin
 
     Exec(ExpandConstant('{app}\WinSW.NET4.exe'), 'start',
       '', SW_HIDE, ewWaitUntilTerminated, Codigo);
+
+    // Permite detener/iniciar el servicio desde el icono de bandeja sin elevación.
+    Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -ExecutionPolicy Bypass -File "' +
+      ExpandConstant('{app}\tools\permisos_servicio.ps1') + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, Codigo);
+    if Codigo <> 0 then
+      MsgBox('No se pudieron configurar los permisos del icono de bandeja.', mbError, MB_OK);
   end;
 end;
 
