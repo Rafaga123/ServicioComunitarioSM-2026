@@ -5,6 +5,7 @@
 //   POST   /usuarios/                             -> 201 PeticionUsuario (solo ADMIN)
 //   PUT    /usuarios/{id}                         -> PeticionUsuario        (solo ADMIN)
 //   DELETE /usuarios/{id}                         -> 204                    (solo ADMIN)
+//   POST   /usuarios/{id}/transferir-admin        -> PeticionUsuario        (solo ADMIN)
 //   PUT    /usuarios/me/clave                     -> 204 (clave del propio usuario)
 //
 // La API no permite buscar por nombre de usuario, así que el listado completo
@@ -32,11 +33,21 @@ export const NIVELES = [
   { valor: 'ESCUELA', etiqueta: 'Escuela' },
 ]
 
+// El backend exige especialidad cuando el rol es COORDINADOR y la rechaza
+// para SECRETARÍA. El administrador es global y no lleva nivel ni área.
+export const ESPECIALIDADES = [
+  { valor: 'ACADEMICO', etiqueta: 'Académica' },
+  { valor: 'CONDUCTUAL', etiqueta: 'Conductual' },
+]
+
 export const etiquetaRol = (rol) =>
   ROLES_USUARIO.find((opcion) => opcion.valor === rol)?.etiqueta ?? rol ?? '—'
 
 export const etiquetaNivel = (nivel) =>
   NIVELES.find((opcion) => opcion.valor === nivel)?.etiqueta ?? (nivel || 'Todos los niveles')
+
+export const etiquetaEspecialidad = (especialidad) =>
+  ESPECIALIDADES.find((opcion) => opcion.valor === especialidad)?.etiqueta ?? (especialidad || '—')
 
 // PeticionUsuario -> objeto de la vista
 export const aUsuario = (usuario) => ({
@@ -44,21 +55,32 @@ export const aUsuario = (usuario) => ({
   nombre: usuario.nombre ?? '',
   rol: usuario.rol ?? '',
   nivel: usuario.nivel ?? null,
+  especialidad: usuario.especialidad ?? null,
 })
+
+const areaEfectiva = (usuario) =>
+  usuario.rol === 'COORDINADOR' ? (usuario.especialidad || undefined) : undefined
 
 const aPayloadCrear = (usuario) => ({
   nombre: String(usuario.nombre ?? '').trim(),
   clave: usuario.clave ?? '',
   rol: usuario.rol || undefined,
   nivel: usuario.nivel || undefined,
+  especialidad: areaEfectiva(usuario),
 })
 
-// ActualizarUsuario usa exclude_unset: no hay que enviar campos vacíos.
+// ActualizarUsuario usa exclude_unset: no hay que enviar campos vacíos. Si se
+// cambia el rol a secretaría, el backend exige enviar especialidad en null.
 const aPayloadActualizar = (usuario) => {
   const payload = {}
   if (usuario.nombre !== undefined) payload.nombre = String(usuario.nombre).trim()
   if (usuario.rol !== undefined) payload.rol = usuario.rol || undefined
   if (usuario.nivel !== undefined) payload.nivel = usuario.nivel || undefined
+  if (usuario.rol === 'COORDINADOR') {
+    payload.especialidad = areaEfectiva(usuario) ?? null
+  } else if (usuario.rol === 'SECRETARIA') {
+    payload.especialidad = null
+  }
   return payload
 }
 
@@ -137,6 +159,17 @@ export async function actualizarUsuario(id, usuario) {
 
 export async function eliminarUsuario(id) {
   return apiFetch(`${RECURSO}${id}`, { method: 'DELETE' })
+}
+
+/**
+ * Transfiere el rol de administrador. El backend da de baja al administrador
+ * saliente y cambia la versión de los tokens, así que la sesión actual queda
+ * invalidada al completarse.
+ */
+export async function transferirAdmin(id) {
+  return aUsuario(
+    await apiFetch(`${RECURSO}${id}/transferir-admin`, { method: 'POST' }),
+  )
 }
 
 /** Cambia la clave del usuario autenticado; requiere la clave actual. */

@@ -4,7 +4,7 @@ import { sesion, etiquetaNivel, cargarPerfil, ROLES } from '@/services/auth'
 import { listarTodosPases } from '@/services/pases'
 import { listarAuditorias } from '@/services/auditorias'
 import { listarUsuarios } from '@/services/usuarios'
-import { listarTodosReportes } from '@/services/reportes'
+import { listarReportes } from '@/services/reportes'
 
 const RolesUsuario = computed(() => sesion.usuario?.rol ?? 'SECRETARIA')
 const nombreUsuario = computed(() => sesion.usuario?.nombre || '')
@@ -31,47 +31,55 @@ const pasesMes = ref([])
 const auditorias = ref([])
 const reportes = ref([])
 const totalReportes = ref(0)
+const totalAuditorias = ref(0)
 const totalUsuarios = ref(0)
+const totalCoordinadores = ref(0)
+const totalSecretarias = ref(0)
 
+// Cada rol consulta solo los módulos que el backend le permite. Un 403 en un
+// módulo ajeno no debe dejar el dashboard vacío.
 const cargarDatos = async () => {
     cargando.value = true
     error.value = ''
 
     try {
-        const anio = hoy.getFullYear()
-        const mes = hoy.getMonth() + 1
+        const rol = RolesUsuario.value
         const nivel = nivelFiltro.value
 
-        // Los retardos son pases de ENTRADA. Se trae el mes actual y, si la
-        // semana está cruzando de mes, también el anterior.
-        const actuales = await listarTodosPases({ tipo: 'ENTRADA', anio, mes, nivel })
-        let items = actuales.items
-        if (hoy.getDate() <= 7) {
-            const anterior = mes === 1 ? { anio: anio - 1, mes: 12 } : { anio, mes: mes - 1 }
-            const previos = await listarTodosPases({
-                tipo: 'ENTRADA',
-                ...anterior,
-                nivel,
-            })
-            items = [...previos.items, ...items]
-        }
-        pasesMes.value = items.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))
+        if (rol === ROLES.SECRETARIA) {
+            const anio = hoy.getFullYear()
+            const mes = hoy.getMonth() + 1
 
-        const rol = RolesUsuario.value
-        if (rol === ROLES.ADMINISTRADOR) {
-            const [aud, usuarios, reps] = await Promise.all([
+            // Los retardos son pases de ENTRADA. Se trae el mes actual y, si la
+            // semana está cruzando de mes, también el anterior.
+            const actuales = await listarTodosPases({ tipo: 'ENTRADA', anio, mes, nivel })
+            let items = actuales.items
+            if (hoy.getDate() <= 7) {
+                const anterior = mes === 1 ? { anio: anio - 1, mes: 12 } : { anio, mes: mes - 1 }
+                const previos = await listarTodosPases({
+                    tipo: 'ENTRADA',
+                    ...anterior,
+                    nivel,
+                })
+                items = [...previos.items, ...items]
+            }
+            pasesMes.value = items.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))
+        } else if (rol === ROLES.COORDINADOR) {
+            const reps = await listarReportes({ size: 100, nivel })
+            reportes.value = reps.items
+            totalReportes.value = reps.total
+        } else if (rol === ROLES.ADMINISTRADOR) {
+            const [aud, usuarios, coords, secretarias] = await Promise.all([
                 listarAuditorias({ size: 5 }),
                 listarUsuarios({ size: 1 }),
-                listarTodosReportes(),
+                listarUsuarios({ size: 1, rol: 'COORDINADOR' }),
+                listarUsuarios({ size: 1, rol: 'SECRETARIA' }),
             ])
             auditorias.value = aud.items
+            totalAuditorias.value = aud.total
             totalUsuarios.value = usuarios.total
-            reportes.value = reps.items
-            totalReportes.value = reps.total
-        } else if (rol === ROLES.COORDINADOR) {
-            const reps = await listarTodosReportes()
-            reportes.value = reps.items
-            totalReportes.value = reps.total
+            totalCoordinadores.value = coords.total
+            totalSecretarias.value = secretarias.total
         }
     } catch (e) {
         error.value = e?.message || 'No se pudo cargar la información del dashboard.'
@@ -169,10 +177,10 @@ const statsCoordinador = computed(() => [
 ])
 
 const statsAdmin = computed(() => [
-    { titulo: 'Retardos de la Semana', valor: retardosSemana.value.length },
-    { titulo: 'Reportes registrados', valor: totalReportes.value },
-    { titulo: 'Estudiantes Bloqueados', valor: estudiantesBloqueados.value.length },
     { titulo: 'Usuarios Activos', valor: totalUsuarios.value },
+    { titulo: 'Coordinadores', valor: totalCoordinadores.value },
+    { titulo: 'Secretarías', valor: totalSecretarias.value },
+    { titulo: 'Movimientos Registrados', valor: totalAuditorias.value },
 ])
 
 const tarjetasActuales = computed(() => {
@@ -330,7 +338,7 @@ const obtenerClaseGravedad = (gravedad) => {
             </div>
 
             <!--Tabla de últimos retardos de hoy (secretaría)-->
-            <div v-else>
+            <div v-else-if="RolesUsuario === 'SECRETARIA'">
                 <div class="mb-4 flex items-center justify-between">
                 <h2 class="text-lg font-bold text-[#1b2a47]">Últimos Retardos de Hoy</h2>
                 <router-link :to="{ name: 'pases' }" class="text-xs font-bold text-[#2c4a7a] hover:underline">Ver todos</router-link>
@@ -359,8 +367,8 @@ const obtenerClaseGravedad = (gravedad) => {
 
             </div>
 
-            <!--Estudiantes en Alerta (Visible para los 3 roles)-->
-            <div class="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm flex flex-col justify-between">
+            <!--Estudiantes en Alerta (solo secretaría, que consulta los pases)-->
+            <div v-if="RolesUsuario === 'SECRETARIA'" class="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm flex flex-col justify-between">
             <div>
                 <h2 class="text-lg font-bold text-[#1b2a47] mb-4">Estudiantes en Alerta</h2>
                 <p v-if="cargando" class="py-8 text-center text-sm text-gray-500">Cargando estudiantes…</p>
@@ -389,8 +397,8 @@ const obtenerClaseGravedad = (gravedad) => {
         <!-- Sección Inferior: gráfica y reportes / auditorías -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
-            <!-- Gráfica (Visible para Administrador y Secretaría) -->
-            <div v-if="RolesUsuario === 'ADMINISTRADOR' || RolesUsuario === 'SECRETARIA'" class="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+            <!-- Gráfica de retardos (secretaría) -->
+            <div v-if="RolesUsuario === 'SECRETARIA'" class="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
             <h2 class="text-lg font-bold text-[#1b2a47] mb-4">Retardos por Semana</h2>
             <p v-if="cargando" class="py-16 text-center text-sm text-gray-500">Cargando gráfica…</p>
             <p v-else-if="!hayRetardosSemana" class="py-16 text-center text-sm text-gray-500">Sin retardos registrados esta semana.</p>
@@ -411,9 +419,9 @@ const obtenerClaseGravedad = (gravedad) => {
             </template>
             </div>
 
-            <!-- Gráfica de reportes (administrador) -->
-            <div v-if="RolesUsuario === 'ADMINISTRADOR'" class="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
-            <h2 class="text-lg font-bold text-[#1b2a47] mb-4">Reportes por Categoría</h2>
+            <!-- Gráfica de incidencias (coordinador) -->
+            <div v-if="RolesUsuario === 'COORDINADOR'" class="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+            <h2 class="text-lg font-bold text-[#1b2a47] mb-4">Incidencias por Categoría</h2>
             <p v-if="cargando" class="py-16 text-center text-sm text-gray-500">Cargando reportes…</p>
             <p v-else-if="!reportes.length" class="py-16 text-center text-sm text-gray-500">Todavía no hay reportes registrados.</p>
             <template v-else>
@@ -431,6 +439,25 @@ const obtenerClaseGravedad = (gravedad) => {
                     <span v-for="(item, index) in reportesPorCategoria" :key="index">{{ item.etiqueta }}</span>
                 </div>
             </template>
+            </div>
+
+            <!-- Accesos rápidos del administrador -->
+            <div v-if="RolesUsuario === 'ADMINISTRADOR'" class="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm lg:col-span-2">
+            <h2 class="text-lg font-bold text-[#1b2a47] mb-4">Gestión Institucional</h2>
+            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <router-link :to="{ name: 'gestion-academica' }" class="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm font-semibold text-[#1b2a47] transition hover:border-[#2c4a7a] hover:bg-white">
+                Gestión Académica
+                </router-link>
+                <router-link :to="{ name: 'promocion' }" class="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm font-semibold text-[#1b2a47] transition hover:border-[#2c4a7a] hover:bg-white">
+                Promoción Escolar
+                </router-link>
+                <router-link :to="{ name: 'usuarios' }" class="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm font-semibold text-[#1b2a47] transition hover:border-[#2c4a7a] hover:bg-white">
+                Usuarios
+                </router-link>
+                <router-link :to="{ name: 'auditorias' }" class="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm font-semibold text-[#1b2a47] transition hover:border-[#2c4a7a] hover:bg-white">
+                Auditoría
+                </router-link>
+            </div>
             </div>
 
             <!-- Bloque para coordinador -->

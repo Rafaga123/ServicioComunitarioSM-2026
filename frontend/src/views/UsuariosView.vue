@@ -4,16 +4,19 @@ import { useRecursoPaginado } from '@/composables/useRecursoPaginado'
 import { norm } from '@/components/gestion-academica/helpers'
 import { card, inp, lbl, btnP, btnS, btnPag } from '@/components/gestion-academica/estilos'
 import UsuariosTabla from '@/components/usuarios/UsuariosTabla.vue'
+import { cerrarSesion } from '@/services/auth'
 import {
   listarUsuarios,
   listarTodosUsuarios,
   crearUsuario,
   actualizarUsuario,
   eliminarUsuario,
+  transferirAdmin,
   cambiarMiClave,
   ROLES_ASIGNABLES,
   ROLES_USUARIO,
   NIVELES,
+  ESPECIALIDADES,
 } from '@/services/usuarios'
 
 const POR_PAGINA = 10
@@ -131,12 +134,36 @@ const trasCambio = async (mensaje) => {
 
 // ───────────── Alta y edición (un solo panel) ─────────────
 const panel = reactive({ abierto: false, modo: 'crear', guardando: false })
-const form = reactive({ id: null, nombre: '', rol: '', nivel: '', clave: '', confirmar: '' })
+const form = reactive({
+  id: null,
+  nombre: '',
+  rol: '',
+  nivel: '',
+  especialidad: '',
+  clave: '',
+  confirmar: '',
+})
 const errorForm = ref('')
 const panelRef = ref(null)
 const tituloPanel = computed(() => (panel.modo === 'crear' ? 'Nuevo usuario' : 'Editar usuario'))
 
-const formVacio = () => ({ id: null, nombre: '', rol: '', nivel: '', clave: '', confirmar: '' })
+// La secretaría no lleva área: al cambiar de rol se limpia para no enviar un
+// valor que el backend rechazaría.
+watch(requiereEspecialidad, (requiere) => {
+  if (!requiere) form.especialidad = ''
+})
+
+const formVacio = () => ({
+  id: null,
+  nombre: '',
+  rol: '',
+  nivel: '',
+  especialidad: '',
+  clave: '',
+  confirmar: '',
+})
+
+const requiereEspecialidad = computed(() => form.rol === 'COORDINADOR')
 
 const enfocarPanel = () => {
   nextTick(() => panelRef.value?.querySelector('input, select')?.focus())
@@ -158,6 +185,7 @@ const abrirEditar = (usuario) => {
     nombre: usuario.nombre,
     rol: usuario.rol,
     nivel: usuario.nivel || '',
+    especialidad: usuario.especialidad || '',
   })
   errorForm.value = ''
   panel.modo = 'editar'
@@ -177,6 +205,10 @@ const guardar = async () => {
 
   if (!form.nombre.trim() || !form.rol || !form.nivel) {
     errorForm.value = 'El usuario, el rol y el nivel son obligatorios.'
+    return
+  }
+  if (requiereEspecialidad.value && !form.especialidad) {
+    errorForm.value = 'Indica la especialidad del coordinador.'
     return
   }
 
@@ -200,6 +232,7 @@ const guardar = async () => {
         clave: form.clave,
         rol: form.rol,
         nivel: form.nivel,
+        especialidad: form.especialidad,
       })
       panel.abierto = false
       await trasCambio('Usuario creado correctamente.')
@@ -208,6 +241,7 @@ const guardar = async () => {
         nombre: form.nombre,
         rol: form.rol,
         nivel: form.nivel,
+        especialidad: form.especialidad,
       })
       panel.abierto = false
       await trasCambio('Usuario actualizado correctamente.')
@@ -249,7 +283,41 @@ const confirmarBaja = async () => {
   }
 }
 
-// ───────────── Cambiar la clave de la sesión ─────────────
+// ───────────── Transferencia de administrador ─────────────
+const confirmacionTransferencia = reactive({ abierta: false, usuario: null })
+const transfiriendo = ref(false)
+const errorTransferencia = ref('')
+
+const pedirTransferencia = (usuario) => {
+  if (esAdmin(usuario)) return
+  confirmacionTransferencia.usuario = usuario
+  errorTransferencia.value = ''
+  confirmacionTransferencia.abierta = true
+}
+
+const cerrarTransferencia = () => {
+  if (transfiriendo.value) return
+  confirmacionTransferencia.abierta = false
+  confirmacionTransferencia.usuario = null
+  errorTransferencia.value = ''
+}
+
+const confirmarTransferencia = async () => {
+  if (transfiriendo.value) return
+  transfiriendo.value = true
+  errorTransferencia.value = ''
+  try {
+    await transferirAdmin(confirmacionTransferencia.usuario.id)
+    // El backend inhabilita al administrador saliente: la sesión local ya no
+    // sirve y debe iniciarse con la cuenta entrante.
+    await cerrarSesion({ revocar: false })
+    window.location.assign('/login')
+  } catch (error) {
+    errorTransferencia.value = error?.message || 'No se pudo transferir el rol.'
+    transfiriendo.value = false
+  }
+}
+
 const modalClave = ref(false)
 const errorClave = ref('')
 const formClave = reactive({ actual: '', nueva: '', confirmar: '' })
@@ -360,6 +428,7 @@ const guardarClave = async () => {
           :filtrando="filtrando"
           @editar="abrirEditar"
           @eliminar="pedirBaja"
+          @transferir="pedirTransferencia"
         />
 
         <!-- Estado vacío: sin datos o sin coincidencias de filtro -->
@@ -468,6 +537,17 @@ const guardarClave = async () => {
                 </div>
               </div>
 
+              <div v-if="requiereEspecialidad">
+                <label for="u-especialidad" :class="lbl">Especialidad</label>
+                <select id="u-especialidad" v-model="form.especialidad" :class="[inp, 'mt-1']">
+                  <option value="" disabled>Selecciona</option>
+                  <option v-for="area in ESPECIALIDADES" :key="area.valor" :value="area.valor">{{ area.etiqueta }}</option>
+                </select>
+                <p class="mt-1 text-xs text-[#5b6a72]">
+                  La especialidad define a qué módulos podrá acceder el coordinador.
+                </p>
+              </div>
+
               <template v-if="panel.modo === 'crear'">
                 <div>
                   <label for="u-clave" :class="lbl">Contraseña</label>
@@ -501,6 +581,23 @@ const guardarClave = async () => {
           <div class="mt-5 flex justify-end gap-3">
             <button type="button" :class="btnS" @click="cerrarBaja">Cancelar</button>
             <button type="button" :class="btnP" class="!bg-[#b42318] hover:!bg-[#8f1c12]" @click="confirmarBaja">Eliminar</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Confirmación de transferencia de administrador -->
+      <div v-if="confirmacionTransferencia.abierta" class="fixed inset-0 z-[70] grid place-items-center bg-[#0f1f24]/60 p-4 font-sans" @keydown.esc="cerrarTransferencia">
+        <div role="alertdialog" aria-modal="true" aria-label="Transferir administrador" class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+          <h2 class="text-lg font-bold text-[#233E47]">Transferir administrador</h2>
+          <p class="mt-2 text-sm text-[#4a5a63]">
+            «{{ confirmacionTransferencia.usuario?.nombre }}» será el nuevo administrador. Tu cuenta actual quedará dada de baja y tendrás que iniciar sesión nuevamente.
+          </p>
+          <p v-if="errorTransferencia" role="alert" class="mt-3 rounded-xl bg-[#fbd5d2] px-4 py-3 text-sm font-semibold text-[#8a1c14]">{{ errorTransferencia }}</p>
+          <div class="mt-5 flex justify-end gap-3">
+            <button type="button" :class="btnS" :disabled="transfiriendo" @click="cerrarTransferencia">Cancelar</button>
+            <button type="button" :class="btnP" :disabled="transfiriendo" @click="confirmarTransferencia">
+              {{ transfiriendo ? 'Transfiriendo…' : 'Transferir' }}
+            </button>
           </div>
         </div>
       </div>

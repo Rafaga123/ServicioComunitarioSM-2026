@@ -3,9 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ReporteFicha from '@/components/reportes/ReporteFicha.vue'
 import ReporteIncidente from '@/components/reportes/ReporteIncidente.vue'
-import { norm } from '@/components/gestion-academica/helpers'
+import { nomEst } from '@/components/gestion-academica/helpers'
 import { etiquetaNivel } from '@/services/auth'
-import { obtenerEstudiante } from '@/services/estudiantes'
+import { buscarEstudiantes, obtenerEstudiante } from '@/services/estudiantes'
 import {
   actualizarReporte,
   crearReporte,
@@ -14,7 +14,7 @@ import {
   eliminarReporte,
   etiquetaCategoria,
   etiquetaGravedad,
-  listarTodosReportes,
+  listarReportes,
   obtenerReporte,
   quitarArchivoReporte,
   subirArchivoReporte,
@@ -30,12 +30,22 @@ const error = ref('')
 const exito = ref('')
 const paginaActual = ref(1)
 const reportesPorPagina = 10
+const totalReportes = ref(0)
 
 const filtros = ref({
-  estudiante: '',
+  idEstudiante: null,
   gravedad: '',
   categoria: '',
 })
+
+// Buscador on-demand: el backend no filtra reportes por texto de estudiante,
+// así que se resuelve el id con /estudiantes/buscar y se filtra por id en el
+// servidor. Nunca se carga el catálogo completo de estudiantes.
+const terminoEstudiante = ref('')
+const resultadosEstudiante = ref([])
+const estudianteSeleccionado = ref(null)
+const buscandoEstudiante = ref(false)
+const errorBusquedaEstudiante = ref('')
 
 // La vista se controla por query para no crear rutas nuevas: el guard de
 // permisos y el menú siguen usando únicamente el nombre `reportes`.
@@ -63,6 +73,8 @@ const claseEncabezado = `${claseCelda} font-bold`
 
 let solicitudCarga = 0
 let temporizadorFiltros = null
+let temporizadorEstudiante = null
+let solicitudEstudiante = 0
 
 async function cargarReportes() {
   const solicitud = ++solicitudCarga
@@ -70,42 +82,47 @@ async function cargarReportes() {
   error.value = ''
 
   try {
-    // El backend filtra por categoría y gravedad; el texto del estudiante
-    // se refina en cliente.
-    const { items } = await listarTodosReportes({
+    const respuesta = await listarReportes({
+      page: paginaActual.value,
+      size: reportesPorPagina,
+      idEstudiante: filtros.value.idEstudiante || undefined,
       gravedad: filtros.value.gravedad || undefined,
       categoria: filtros.value.categoria || undefined,
     })
     if (solicitud !== solicitudCarga) return
-    reportes.value = items
+    reportes.value = respuesta.items
+    totalReportes.value = respuesta.total
+    const paginas = Math.max(1, Math.ceil(respuesta.total / reportesPorPagina))
+    if (paginaActual.value > paginas) {
+      paginaActual.value = paginas
+      cargarReportes()
+      return
+    }
   } catch (e) {
     if (solicitud !== solicitudCarga) return
     reportes.value = []
+    totalReportes.value = 0
     error.value = e?.message || 'No se pudieron cargar los reportes.'
   } finally {
     if (solicitud === solicitudCarga) cargando.value = false
   }
 }
 
-const reportesFiltrados = computed(() => {
-  const estudiante = norm(filtros.value.estudiante.trim())
-
-  return reportes.value.filter(
-    (reporte) => !estudiante || norm(reporte.estudiante).includes(estudiante),
-  )
-})
-
 const totalPaginas = computed(() =>
-  Math.max(1, Math.ceil(reportesFiltrados.value.length / reportesPorPagina)),
+  Math.max(1, Math.ceil(totalReportes.value / reportesPorPagina)),
 )
 
-const reportesPaginados = computed(() => {
-  const inicio = (paginaActual.value - 1) * reportesPorPagina
-  return reportesFiltrados.value.slice(inicio, inicio + reportesPorPagina)
-})
+const reportesPaginados = computed(() => reportes.value)
+
+function irPagina(n) {
+  const destino = Math.min(Math.max(1, n), totalPaginas.value)
+  if (destino === paginaActual.value) return
+  paginaActual.value = destino
+  cargarReportes()
+}
 
 watch(
-  filtros,
+  () => [filtros.value.gravedad, filtros.value.categoria],
   () => {
     paginaActual.value = 1
     clearTimeout(temporizadorFiltros)
@@ -114,8 +131,90 @@ watch(
       cargarReportes()
     }, 300)
   },
-  { deep: true },
 )
+
+async function buscarEstudianteFiltro() {
+  clearTimeout(temporizadorEstudiante)
+  const texto = terminoEstudiante.value.trim()
+  if (texto.length < 2) {
+    resultadosEstudiante.value = []
+    errorBusquedaEstudiante.value = ''
+    return
+  }
+
+  const solicitud = ++solicitudEstudiante
+  buscandoEstudiante.value = true
+  errorBusquedaEstudiante.value = ''
+  resultadosEstudiante.value = []
+
+  try {
+    const { items } = await buscarEstudiantes(texto, { size: 8 })
+    if (solicitud !== solicitudEstudiante) return
+    if (!items.length) {
+      errorBusquedaEstudiante.value = 'No se encontró ningún estudiante con ese dato.'
+      return
+    }
+    resultadosEstudiante.value = items
+  } catch (e) {
+    if (solicitud !== solicitudEstudiante) return
+    errorBusquedaEstudiante.value = e?.message || 'No se pudo buscar al estudiante.'
+  } finally {
+    if (solicitud === solicitudEstudiante) buscandoEstudiante.value = false
+  }
+}
+
+watch(terminoEstudiante, () => {
+  clearTimeout(temporizadorEstudiante)
+  resultadosEstudiante.value = []
+  errorBusquedaEstudiante.value = ''
+
+  if (
+    estudianteSeleccionado.value
+    && terminoEstudiante.value.trim() === estudianteSeleccionado.value.cedula
+  ) {
+    return
+  }
+
+  if (filtros.value.idEstudiante != null) {
+    filtros.value.idEstudiante = null
+    estudianteSeleccionado.value = null
+    paginaActual.value = 1
+    cargarReportes()
+  } else {
+    estudianteSeleccionado.value = null
+  }
+
+  if (terminoEstudiante.value.trim().length >= 2) {
+    temporizadorEstudiante = setTimeout(() => {
+      temporizadorEstudiante = null
+      buscarEstudianteFiltro()
+    }, 350)
+  }
+})
+
+function seleccionarEstudianteFiltro(estudiante) {
+  estudianteSeleccionado.value = estudiante
+  terminoEstudiante.value = estudiante.cedula || estudiante.nombre || ''
+  resultadosEstudiante.value = []
+  errorBusquedaEstudiante.value = ''
+  filtros.value.idEstudiante = estudiante.id
+  paginaActual.value = 1
+  cargarReportes()
+}
+
+function limpiarEstudianteFiltro() {
+  clearTimeout(temporizadorEstudiante)
+  solicitudEstudiante += 1
+  terminoEstudiante.value = ''
+  resultadosEstudiante.value = []
+  errorBusquedaEstudiante.value = ''
+  estudianteSeleccionado.value = null
+  if (filtros.value.idEstudiante != null) {
+    filtros.value.idEstudiante = null
+    paginaActual.value = 1
+    cargarReportes()
+  }
+}
 
 async function cargarFicha(id) {
   reporteFicha.value = null
@@ -164,7 +263,9 @@ watch(
 onMounted(cargarReportes)
 onBeforeUnmount(() => {
   clearTimeout(temporizadorFiltros)
+  clearTimeout(temporizadorEstudiante)
   solicitudCarga += 1
+  solicitudEstudiante += 1
 })
 
 function irNuevo() {
@@ -196,10 +297,9 @@ function cerrarFicha() {
 function formatearFecha(fecha) {
   const dia = String(fecha ?? '').slice(0, 10)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return '—'
-  return new Intl.DateTimeFormat('es', {
-    day: 'numeric',
-    month: 'short',
-  }).format(new Date(`${dia}T12:00:00`))
+  const meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+  const [, mes, anioDia] = dia.split('-')
+  return `${Number(anioDia)} ${meses[Number(mes) - 1] || mes}`
 }
 
 function claseGravedad(gravedad) {
@@ -322,15 +422,51 @@ async function eliminarReporteConfirmado() {
         class="grid grid-cols-2 items-end gap-3 md:grid-cols-3 xl:grid-cols-4"
         aria-label="Filtros de reportes"
       >
-        <label class="grid min-w-0 gap-1.5 text-xs font-semibold text-[#414752]">
-          <span>Buscar estudiante</span>
+        <div class="relative grid min-w-0 gap-1.5 text-xs font-semibold text-[#414752]">
+          <label for="filtro-estudiante">Buscar estudiante</label>
           <input
-            v-model="filtros.estudiante"
+            id="filtro-estudiante"
+            v-model="terminoEstudiante"
             type="search"
-            placeholder="Nombre del estudiante"
+            autocomplete="off"
+            placeholder="Cédula, nombre o apellido"
             class="min-h-[42px] w-full rounded-md border border-[#aeb2b8] bg-white px-2.5 py-2 text-sm text-[#242a35] focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-[#3454c5]"
           />
-        </label>
+          <button
+            v-if="terminoEstudiante || estudianteSeleccionado"
+            type="button"
+            class="absolute top-[30px] right-2 text-[11px] font-bold text-[#5b6a72] underline"
+            @click="limpiarEstudianteFiltro"
+          >
+            Limpiar
+          </button>
+          <ul
+            v-if="resultadosEstudiante.length"
+            class="absolute top-full left-0 z-30 mt-1 max-h-64 w-full divide-y divide-[#e3e8ee] overflow-y-auto rounded-xl border border-[#e3e8ee] bg-white shadow-xl"
+          >
+            <li v-for="est in resultadosEstudiante" :key="est.id">
+              <button
+                type="button"
+                class="flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left transition hover:bg-[#eef3fb]"
+                @click="seleccionarEstudianteFiltro(est)"
+              >
+                <span class="text-sm font-semibold text-[#1b2a2f]">{{ nomEst(est) }}</span>
+                <span class="text-xs text-[#59606c]">
+                  V-{{ est.cedula }} · {{ etiquetaNivel(est.nivel) }}
+                </span>
+              </button>
+            </li>
+          </ul>
+          <p v-if="errorBusquedaEstudiante" role="alert" class="mt-1 text-[11px] font-semibold text-[#8a1c14]">
+            {{ errorBusquedaEstudiante }}
+          </p>
+          <p v-else-if="buscandoEstudiante" role="status" class="mt-1 text-[11px] text-[#5b6a72]">
+            Buscando…
+          </p>
+          <p v-else-if="estudianteSeleccionado" role="status" class="mt-1 text-[11px] font-semibold text-[#285d3b]">
+            Filtrando por {{ nomEst(estudianteSeleccionado) }}
+          </p>
+        </div>
 
         <label class="grid min-w-0 gap-1.5 text-xs font-semibold text-[#414752]">
           <span>Gravedad</span>
@@ -435,7 +571,7 @@ async function eliminarReporteConfirmado() {
                     </div>
                   </td>
                 </tr>
-                <tr v-if="!reportesFiltrados.length">
+                <tr v-if="!reportesPaginados.length">
                   <td
                     class="border-b border-[#e1e3e7] px-6 py-6 text-center whitespace-normal text-[#777d87]"
                     colspan="8"
@@ -450,15 +586,16 @@ async function eliminarReporteConfirmado() {
 
         <footer class="mt-3 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
           <p class="m-0 text-xs text-[#777d87]">
-            Mostrando {{ reportesFiltrados.length }}
-            {{ reportesFiltrados.length === 1 ? 'reporte' : 'reportes' }}
+            Mostrando {{ reportes.length ? (paginaActual - 1) * reportesPorPagina + 1 : 0 }}–{{ Math.min(paginaActual * reportesPorPagina, totalReportes) }}
+            de {{ totalReportes }}
+            {{ totalReportes === 1 ? 'reporte' : 'reportes' }}
           </p>
           <nav class="flex items-center gap-3 text-xs text-[#59606c]" aria-label="Paginación de reportes">
             <button
               type="button"
               class="min-h-8 cursor-pointer rounded-[5px] border border-[#aeb2b8] bg-white px-2.5 text-xs text-[#414752] disabled:cursor-not-allowed disabled:opacity-50"
-              :disabled="paginaActual === 1"
-              @click="paginaActual -= 1"
+              :disabled="paginaActual === 1 || cargando"
+              @click="irPagina(paginaActual - 1)"
             >
               Anterior
             </button>
@@ -466,8 +603,8 @@ async function eliminarReporteConfirmado() {
             <button
               type="button"
               class="min-h-8 cursor-pointer rounded-[5px] border border-[#aeb2b8] bg-white px-2.5 text-xs text-[#414752] disabled:cursor-not-allowed disabled:opacity-50"
-              :disabled="paginaActual === totalPaginas"
-              @click="paginaActual += 1"
+              :disabled="paginaActual === totalPaginas || cargando"
+              @click="irPagina(paginaActual + 1)"
             >
               Siguiente
             </button>

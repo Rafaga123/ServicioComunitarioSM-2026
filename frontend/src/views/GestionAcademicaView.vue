@@ -118,14 +118,14 @@ const tabs = [
   { id: 'docentes', label: 'Docentes', nuevo: 'Nuevo docente', singular: 'docente' },
   { id: 'horarios', label: 'Horarios', nuevo: 'Nuevo horario', singular: 'horario' },
 ]
-// Asignaturas y horarios son datos de Liceo. Un operador de Escuela (Secretaría
-// o Coordinador) no debe ver esas pestañas; el administrador, sin nivel propio,
-// sigue viéndolas todas.
-const esOperadorEscuela = computed(
-  () => soloLectura.value && nivelActual.value === NIVELES.ESCUELA,
+// Asignaturas y horarios son datos de Liceo. Cualquier cuenta de Escuela
+// (Secretaría o Coordinador, edite o no) no debe ver esas pestañas; el
+// administrador, sin nivel propio, sigue viéndolas todas.
+const esNivelEscuela = computed(
+  () => !esAdministrador.value && nivelActual.value === NIVELES.ESCUELA,
 )
 const tabsVisibles = computed(() =>
-  esOperadorEscuela.value
+  esNivelEscuela.value
     ? tabs.filter((t) => t.id !== 'asignaturas' && t.id !== 'horarios')
     : tabs,
 )
@@ -187,7 +187,7 @@ const datos = reactive({ secciones: [], representantes: [], estudiantes: [], asi
 
 // Nivel educativo de la consulta:
 // - El administrador no tiene nivel propio y puede ver ambos; el filtro es suyo.
-// - Los operadores quedan atados a su nivel (el backend también lo impone).
+// - Secretaría y Coordinadores quedan atados a su nivel (el backend también lo impone).
 const nivelFiltro = ref(esAdministrador.value ? '' : (nivelActual.value ?? ''))
 // Período con el que se trabajan Secciones, Asignaturas y Horarios. Se
 // inicializa con el activo del backend.
@@ -469,21 +469,24 @@ const cargarCatalogos = async () => {
   const periodoPedido = periodoSeleccionado.value || undefined
   try {
     const nivel = nivelConsulta.value || undefined
-    // /gestion/periodos es solo ADMIN. En modo consulta se usa el período
-    // activo, disponible para cualquier usuario autenticado.
-    const [grados, secciones, periodos, periodo] = await Promise.all([
+    // El período activo es de lectura de gestión y siempre está disponible.
+    // /gestion/periodos sigue siendo solo ADMIN: si el backend aún no lo
+    // habilitó al coordinador académico, se cae al activo sin tumbar la carga.
+    const [grados, secciones, periodo] = await Promise.all([
       listarTodosGrados({ nivel }),
       listarTodasSecciones({ nivel, periodoLectivo: periodoPedido }),
-      puedeGestionar.value ? listarPeriodos() : Promise.resolve(null),
-      obtenerPeriodoActivo(),
+      obtenerPeriodoActivo({ nivel }),
     ])
     catalogos.grados = grados.items
     catalogos.secciones = secciones.items
-    catalogos.periodos = puedeGestionar.value
-      ? periodos
-      : periodo
-        ? [periodo]
-        : []
+    catalogos.periodos = periodo ? [periodo] : []
+    if (puedeGestionar.value) {
+      try {
+        catalogos.periodos = await listarPeriodos({ nivel })
+      } catch {
+        // El backend todavía no autoriza el listado completo al coordinador.
+      }
+    }
     catalogos.periodoActivo = periodo
     if (periodo && !periodoSeleccionado.value) periodoSeleccionado.value = periodo.anio
     // El backend usa el período activo si no se envía uno: al fijarlo arriba,

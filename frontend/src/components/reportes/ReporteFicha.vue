@@ -36,13 +36,11 @@ const fechaCompleta = computed(() => {
   if (!partes) return '—'
 
   const [, anio, mes, dia, hora, minuto] = partes.map(Number)
-  return new Intl.DateTimeFormat('es', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(anio, mes - 1, dia, hora, minuto))
+  const meses = [
+    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+  ]
+  return `${String(dia).padStart(2, '0')} de ${meses[mes - 1] || mes} de ${anio}, ${String(hora).padStart(2, '0')}:${String(minuto).padStart(2, '0')}`
 })
 
 const nombreEstudiante = computed(
@@ -166,7 +164,12 @@ const tamanoAdjunto = computed(() => {
             </div>
             <div>
               <dt class="text-xs font-semibold text-[#777d87]">Artículo</dt>
-              <dd class="mt-1 text-sm text-[#1b2a2f]">{{ reporte.articulo ?? '—' }}</dd>
+              <dd class="mt-1 text-sm text-[#1b2a2f]">
+                <template v-if="reporte.articuloNumero">
+                  {{ reporte.articuloNumero }} — {{ reporte.articuloTexto }}
+                </template>
+                <template v-else>—</template>
+              </dd>
             </div>
             <div>
               <dt class="text-xs font-semibold text-[#777d87]">Docente</dt>
@@ -175,10 +178,6 @@ const tamanoAdjunto = computed(() => {
             <div>
               <dt class="text-xs font-semibold text-[#777d87]">Asignatura</dt>
               <dd class="mt-1 text-sm text-[#1b2a2f]">{{ reporte.asignatura || 'No aplica' }}</dd>
-            </div>
-            <div>
-              <dt class="text-xs font-semibold text-[#777d87]">Registrado por</dt>
-              <dd class="mt-1 text-sm text-[#1b2a2f]">{{ reporte.usuario || '—' }}</dd>
             </div>
           </dl>
         </section>
