@@ -4,10 +4,9 @@ Gestión académica y disciplinaria para una escuela y un liceo. El backend es u
 
 ## Estado de la entrega
 
-- Backend estable: **14 routers, 47 paths y 84 operaciones** en `/docs` y `/openapi.json`.
-- El contrato HTTP no cambió: rutas, métodos, códigos y envelope siguen iguales. Los docstrings solo modifican la `description` de OpenAPI.
-- Sin Alembic. En el arranque se crean las tablas y se aplican dos migraciones no destructivas: `version_tokens` en `usuarios` y `ALTER TYPE tipodocumento ADD VALUE IF NOT EXISTS 'docentes'`.
-- Commits locales en `backend-dev`; **sin push ni merge** sin autorización.
+- Backend: **16 routers, 51 paths y 88 operaciones** en `/docs` y `/openapi.json`.
+- Sin Alembic. En el arranque se crean las tablas y se aplican migraciones no destructivas: `usuarios.version_tokens`, `usuarios.especialidad`, `periodos_lectivos.nivel`, el valor `docentes` del enum de documentos, `reportes.articulo` y `reportes.reglamento` opcionales con FK a `articulos`, `reportes.id_asignatura` y los índices de claves foráneas.
+- Estado de ramas: `backend-dev` está sincronizada con `origin/backend-dev` (`3072b2fb`) y `origin/deploy-dev` está en `c6451c62`. **Sin merge a `main`** sin autorización.
 - Esta entrega no modifica `frontend/src`.
 
 ## Backend

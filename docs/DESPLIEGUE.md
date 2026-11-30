@@ -2,6 +2,8 @@
 
 El backend ya está preparado para correrse como servicio de Windows (Fase A) y el proyecto genera `setup.exe` con Inno Setup (Fase B). El artefacto actual está compilado en `backend/installer/output/setup.exe` (~52 MB) y se regenera en una PC Windows con `build_release.ps1`.
 
+> **Estado (2026-11-30):** instalación limpia probada en una PC con solo PostgreSQL y Tailscale; el servicio arrancó y se accedió desde otra PC por Tailscale. La desinstalación también se probó. El **upgrade** sobre una instalación existente sigue pendiente.
+
 ## Arquitectura prevista
 
 ```text

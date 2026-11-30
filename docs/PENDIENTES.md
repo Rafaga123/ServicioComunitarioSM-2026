@@ -7,8 +7,11 @@
 > `docs/BACKEND.md` y del instalador en `docs/DESPLIEGUE.md`.
 
 Estado al **2026-11-30**: listados (Tareas 1, 2 y 3) completados en
-`backend-dev`; trabajo de instalador en `deploy-dev` con `setup.exe`
-compilado y verificado parcialmente.
+`backend-dev`; instalador publicado en `origin/deploy-dev` (`c6451c62`) y
+probado con **instalación limpia** en una PC con solo PostgreSQL y Tailscale
+(el servicio arrancó y se accedió desde otra PC por Tailscale) y con
+**desinstalación**. El **upgrade** sobre una instalación existente sigue
+pendiente.
 
 ## 1. Listados (`/api/listados`)
 
@@ -84,11 +87,12 @@ compilado y verificado parcialmente.
       ese comportamiento por seguridad. La opción LAN queda documentada como
       cambio explícito y no implementada.
 
-- [ ] Pushear los commits de `deploy-dev` a `origin/deploy-dev`.
-- [ ] Volver a ejecutar el nuevo `setup.exe` en la PC destino para reemplazar
-      la instalación vieja (la copia actual en `C:\Program Files\ServicioComunitario`
-      no tiene el ícono de bandeja ni el acceso directo en el escritorio).
-- [ ] Probar instalación completa, upgrade y desinstalación en la PC destino.
+- [x] Pushear los commits de `deploy-dev` a `origin/deploy-dev` (`c6451c62`).
+- [x] Instalación limpia en una PC con solo PostgreSQL y Tailscale: el servicio
+      arrancó y se pudo acceder desde otra PC por Tailscale.
+- [x] Desinstalación: detiene y quita el servicio correctamente.
+- [ ] Probar el **upgrade** del nuevo `setup.exe` sobre una instalación
+      existente, verificando que se conserven el `.env` y los datos.
 - [ ] Borrar manualmente la carpeta antigua `C:\sistema\...\general\`.
       No se migran PDFs viejos desde el código.
 - [ ] `npm audit`: 3 vulnerabilidades moderadas en `eslint`/`minimatch` sin
