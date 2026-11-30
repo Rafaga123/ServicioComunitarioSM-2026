@@ -1,6 +1,6 @@
 # Despliegue e instalador
 
-El backend ya está preparado para correrse como servicio de Windows (Fase A) y el proyecto tiene el script completo para generar `setup.exe` con Inno Setup (Fase B). El ejecutable **todavía no está compilado**: eso se hace en una PC Windows con `build_release.ps1`.
+El backend ya está preparado para correrse como servicio de Windows (Fase A) y el proyecto genera `setup.exe` con Inno Setup (Fase B). El artefacto actual está compilado en `backend/installer/output/setup.exe` (~52 MB) y se regenera en una PC Windows con `build_release.ps1`.
 
 ## Arquitectura prevista
 
@@ -9,7 +9,7 @@ C:\Program Files\ServicioComunitario\
   app\                        # código, sin subnivel "app"
     main.py, servicio.py, ...
     static\                   # copia de frontend/dist
-    assets\                   # logo y plantillas PDF
+    assets\                   # logo PNG, logo_santa_marta.ico y plantillas PDF
     scripts\
     installer\tools\          # configurador
     installer\winsw\          # plantilla XML
@@ -18,7 +18,10 @@ C:\Program Files\ServicioComunitario\
   python\                     # Python privado, offline
   wheels\                     # dependencias offline
   WinSW.NET4.exe
+  ServicioComunitarioBandeja.exe  # icono de bandeja con nombre propio
   tools\abrir.cmd
+  tools\bandeja.ps1           # alternativa si no hay .NET Framework
+  tools\permisos_servicio.ps1
 
 C:\ServicioComunitario\datos\
   .env                        # secretos y configuración; se conserva en upgrades
@@ -50,6 +53,21 @@ python -m servicio
 ```
 
 El módulo `app/servicio.py` resuelve `SERVICIO_HOSTNAME` con `socket.gethostbyname()` al iniciar, usa `SERVICIO_IP` si falla y siempre arranca uvicorn con `workers=1`. Un solo worker es obligatorio porque el límite de login y las revocaciones de token viven en memoria por proceso.
+
+## Red y seguridad
+
+**El servicio escucha solo en la IP resuelta de Tailscale** (por ejemplo `100.x.y.z:8000`), no en `0.0.0.0` ni en la IP de la LAN. Es una decisión de seguridad, no una limitación accidental:
+
+- el acceso queda restringido a dispositivos autenticados en el tailnet;
+- el tráfico va cifrado por WireGuard;
+- no se abre el puerto 8000 al router, a la Wi‑Fi de invitados ni a otras PCs de la misma red;
+- el instalador **no crea reglas de firewall entrantes**.
+
+Por eso una computadora conectada a la misma red **sin Tailscale no puede conectarse**, aunque conozca la IP local del servidor (por ejemplo `192.168.1.19`): no hay un listener en esa dirección. Las clientas deben tener Tailscale conectado y abrir la URL de `acceso.txt` (normalmente el nombre MagicDNS).
+
+Si se necesitara acceso por LAN, sería un **cambio explícito y opcional**, no el comportamiento por defecto: escuchar en todas las interfaces (o en una IP LAN fija), escribir esa IP en `acceso.txt` y agregar una regla de firewall restringida a IPs concretas. No se recomienda exponer la API a toda la LAN sin esas medidas.
+
+Detalle operativo: si Tailscale está desconectado pero `SERVICIO_HOSTNAME` sigue apuntando a una IP `100.x`, el servicio puede intentar enlazar una dirección que ya no existe localmente. En ese caso conviene dejar el hostname vacío y usar `127.0.0.1` para uso solo local, o reconectar Tailscale.
 
 ## Configurador
 
@@ -98,7 +116,7 @@ El script hace, en orden:
 1. `npm ci` + `npm run build` y copia `frontend/dist` a `backend/app/static`.
 2. Descarga Python 3.11.9 y lo instala de forma silenciosa dentro de `installer/payload/python`, sin agregarlo al PATH ni crear accesos directos.
 3. Descarga WinSW 2.12.0 (`WinSW.NET4.exe`).
-4. Descarga los 67 wheels de Windows desde `requirements.txt` con `--no-deps` (el archivo es un freeze completo; así no se evalúan marcadores del equipo de build).
+4. Descarga los 68 wheels de Windows desde `requirements.txt` con `--no-deps` (el archivo es un freeze completo; así no se evalúan marcadores del equipo de build).
 5. Convierte `backend/app/assets/logo_santa_marta_grande.png` en `installer/payload/logo_santa_marta.ico` (7 tamaños: 16 a 256 px) y compila `installer/tools/Bandeja.cs` con el icono embebido.
 6. Limpia `__pycache__` y `.pyc`/`.pyo` del código que se va a copiar.
 7. Compila `installer/servicio-comunitario.iss` con `iscc`. Si no hay `ISCC.exe`, el script instala Inno Setup 6.7.3 con winget; si winget no está disponible, descarga el instalador oficial y lo ejecuta en modo silencioso.
@@ -131,7 +149,7 @@ El asistente pide, en este orden:
 - nombre MagicDNS e IP de Tailscale (se pueden dejar vacíos: se detectan en el equipo);
 - usuario y clave del administrador inicial.
 
-Después el instalador crea el `.venv`, instala los wheels sin internet, escribe el `.env`, crea/verifica el rol y la BD, crea el admin si no hay uno, instala el servicio de Windows con WinSW y lo inicia. También instala `ServicioComunitarioBandeja.exe` con el logo institucional embebido, crea un acceso directo en la carpeta **Inicio → Inicio** y lo arranca al terminar la instalación (sin necesidad de cerrar sesión). Ese proceso aparece en el Administrador de tareas como **`ServicioComunitarioBandeja.exe`** y muestra en la bandeja (flechita de la barra de tareas) el menú *Abrir sistema*, *Detener servicio*, *Iniciar servicio* y *Salir*. Para que cualquier usuario pueda controlarlo sin elevación, se da permiso `SERVICE_START`/`SERVICE_STOP` al grupo Usuarios. El `setup.exe`, el ejecutable de bandeja y todos los accesos directos usan el mismo `.ico` generado desde el logo.
+Después el instalador crea el `.venv`, instala los wheels sin internet, escribe el `.env`, crea/verifica el rol y la BD, crea el admin si no hay uno, instala el servicio de Windows con WinSW y lo inicia. También instala `ServicioComunitarioBandeja.exe` con el logo institucional embebido, crea el acceso directo **Servicio Comunitario** en el **Escritorio** (y en el menú Inicio), crea otro en la carpeta **Inicio → Inicio** y lo arranca al terminar la instalación (sin necesidad de cerrar sesión). Ese proceso aparece en el Administrador de tareas como **`ServicioComunitarioBandeja.exe`** y muestra en la bandeja (flechita de la barra de tareas) el menú *Abrir sistema*, *Detener servicio*, *Iniciar servicio* y *Salir*. Para que cualquier usuario pueda controlarlo sin elevación, se da permiso `SERVICE_START`/`SERVICE_STOP` al grupo Usuarios. El `setup.exe`, el ejecutable de bandeja, el icono de bandeja y todos los accesos directos usan el mismo `.ico` generado desde el logo.
 
 La URL que deben abrir las clientas queda en `C:\ServicioComunitario\datos\acceso.txt`, por ejemplo:
 

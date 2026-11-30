@@ -71,6 +71,7 @@ Source: tools\permisos_servicio.ps1; DestDir: {app}\tools; Flags: ignoreversion
 
 [Icons]
 Name: {group}\Servicio Comunitario; Filename: {app}\tools\abrir.cmd; Parameters: "{code:GetDataDir}"; Comment: Abre el sistema en el navegador; IconFilename: {app}\app\assets\logo_santa_marta.ico; IconIndex: 0
+Name: {autodesktop}\Servicio Comunitario; Filename: {app}\tools\abrir.cmd; Parameters: "{code:GetDataDir}"; Comment: Abre el sistema en el navegador; IconFilename: {app}\app\assets\logo_santa_marta.ico; IconIndex: 0
 Name: {commonstartup}\Servicio Comunitario (bandeja); Filename: {#BandejaExe}; Parameters: {#BandejaArgs}; Comment: Controla el servicio desde la bandeja; IconFilename: {app}\app\assets\logo_santa_marta.ico; IconIndex: 0
 Name: {group}\Estado del servicio; Filename: {sys}\services.msc; Comment: Ver el servicio de Windows; IconFilename: {app}\app\assets\logo_santa_marta.ico; IconIndex: 0
 Name: {group}\Desinstalar; Filename: {uninstallexe}; IconFilename: {app}\app\assets\logo_santa_marta.ico; IconIndex: 0

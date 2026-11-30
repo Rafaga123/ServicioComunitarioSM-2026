@@ -1,12 +1,14 @@
 # Pendientes
 
-> Actualización **2026-11-29**: este archivo documenta las tareas de listados
-> de noviembre. La política de duplicados sigue vigente para los PDFs
-> **bajo demanda**, pero el cierre de año ya **no genera PDFs** (Fase 3,
-> commits `28736f32` y `9474aabb`). Estado actual en `docs/BACKEND.md`.
+> Actualización **2026-11-30**: este archivo documenta las tareas de listados
+> de noviembre y el estado del instalador. La política de duplicados sigue
+> vigente para los PDFs **bajo demanda**, pero el cierre de año ya **no genera
+> PDFs** (Fase 3, commits `28736f32` y `9474aabb`). Detalle de backend en
+> `docs/BACKEND.md` y del instalador en `docs/DESPLIEGUE.md`.
 
-Estado al **2026-11-26**, rama `backend-dev`, Tareas 1, 2 y 3
-(commits `f9060`, `b934b` y `612a4`, más el cierre de Tarea 3).
+Estado al **2026-11-30**: listados (Tareas 1, 2 y 3) completados en
+`backend-dev`; trabajo de instalador en `deploy-dev` con `setup.exe`
+compilado y verificado parcialmente.
 
 ## 1. Listados (`/api/listados`)
 
@@ -60,12 +62,33 @@ Estado al **2026-11-26**, rama `backend-dev`, Tareas 1, 2 y 3
       `app/static`, runner `python -m servicio` (un solo worker) y configurador
       de BD/`.env`/WinSW/admin. Ver [`docs/DESPLIEGUE.md`](DESPLIEGUE.md).
 - [x] **Fase B del instalador** en `deploy-dev`: `hashes.json`, payload offline
-      (Python 3.11.9 privado, WinSW 2.12.0 y wheels), `build_release.ps1`,
-      `servicio-comunitario.iss` y acceso automático a Tailscale. Falta compilar
-      y probar `setup.exe` en Windows.
+      (Python 3.11.9 privado, WinSW 2.12.0 y 68 wheels), `build_release.ps1` y
+      `servicio-comunitario.iss`. `setup.exe` compilado (~52 MB) y verificado:
+      payload, arranque del servicio, `.env`, `acceso.txt` e ícono de bandeja.
 
-- [ ] Compilar `setup.exe` en la PC Windows del usuario y probar instalación,
-      upgrade y desinstalación antes de llevarlo a producción.
+- [x] **Inno Setup automático**: si no hay `ISCC.exe`, `build_release.ps1`
+      prueba winget y, si no funciona, descarga el release oficial validando
+      SHA256 e instala en modo silencioso. Probado ocultando `ISCC.exe`.
+
+- [x] **Ícono de bandeja**: `ServicioComunitarioBandeja.exe` aparece con nombre
+      propio en el Administrador de tareas, arranca al terminar la instalación
+      con `runasoriginaluser` y ofrece *Abrir/Detener/Iniciar/Salir*. El grupo
+      Usuarios tiene `SERVICE_START`/`SERVICE_STOP`.
+
+- [x] **Logo institucional en el instalador**: `Icono.cs` convierte el PNG en
+      un ICO de 7 tamaños; se usa en `setup.exe`, el ejecutable de bandeja, el
+      ícono de bandeja y los accesos directos.
+
+- [x] **Decisión de red**: el servicio escucha solo en la IP de Tailscale;
+      una PC de la misma LAN sin Tailscale **no** puede conectarse. Mantener
+      ese comportamiento por seguridad. La opción LAN queda documentada como
+      cambio explícito y no implementada.
+
+- [ ] Pushear los commits de `deploy-dev` a `origin/deploy-dev`.
+- [ ] Volver a ejecutar el nuevo `setup.exe` en la PC destino para reemplazar
+      la instalación vieja (la copia actual en `C:\Program Files\ServicioComunitario`
+      no tiene el ícono de bandeja ni el acceso directo en el escritorio).
+- [ ] Probar instalación completa, upgrade y desinstalación en la PC destino.
 - [ ] Borrar manualmente la carpeta antigua `C:\sistema\...\general\`.
       No se migran PDFs viejos desde el código.
 - [ ] `npm audit`: 3 vulnerabilidades moderadas en `eslint`/`minimatch` sin
