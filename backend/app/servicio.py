@@ -6,8 +6,16 @@ límite de login y las revocaciones en memoria son por proceso.
 """
 
 import socket
+import sys
+from pathlib import Path
 
 import uvicorn
+
+# WinSW ejecuta `-m servicio` con workingdirectory en la carpeta `app`, de modo
+# que Python no agrega su padre al sys.path. El paquete `app` vive justo ahí.
+PADRE_APP = Path(__file__).resolve().parent.parent
+if str(PADRE_APP) not in sys.path:
+  sys.path.insert(0, str(PADRE_APP))
 
 from app.core import config
 

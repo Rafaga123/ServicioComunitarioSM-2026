@@ -11,5 +11,8 @@
     <keepFiles>8</keepFiles>
   </log>
   <env name="SERVICIO_ENV_FILE" value="{{ENV_FILE}}" />
-  <onfailure action="restart" delay="10 sec." />
+  <!-- WinSW redirige stdout con la codepage del sistema (cp1252 en Windows);
+       sin esto, los prints con emoji de main.py rompen el arranque. -->
+  <env name="PYTHONIOENCODING" value="utf-8" />
+  <onfailure action="restart" delay="10 sec" />
 </service>

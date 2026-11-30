@@ -38,6 +38,8 @@ Root: HKLM; Subkey: Software\ServicioComunitario; ValueType: string; ValueName: 
 ; build_release.ps1 ya limpió __pycache__ y compiló la SPA en app\static.
 Source: ..\app\*; DestDir: {app}\app; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: ..\scripts\*.py; DestDir: {app}\app\scripts; Flags: ignoreversion
+; Los SQL/JSON de nóminas son locales (gitignored): se incluyen si existen.
+Source: ..\scripts\nominas\*; DestDir: {app}\app\scripts\nominas; Flags: recursesubdirs createallsubdirs ignoreversion skipifsourcedoesntexist
 Source: ..\requirements.txt; DestDir: {app}\app; Flags: ignoreversion
 
 ; El configurador y su plantilla se copian a la misma estructura que espera el script.
@@ -59,8 +61,9 @@ Name: {group}\Desinstalar; Filename: {uninstallexe}
 Filename: {app}\tools\abrir.cmd; Parameters: "{code:GetDataDir}"; Description: Abrir Servicio Comunitario; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: {app}\WinSW.NET4.exe; Parameters: "stop ""{app}\app\servicio-comunitario.xml"""; Flags: runhidden; RunOnceId: stop-servicio
-Filename: {app}\WinSW.NET4.exe; Parameters: "uninstall ""{app}\app\servicio-comunitario.xml"""; Flags: runhidden; RunOnceId: uninstall-servicio
+; WinSW busca WinSW.NET4.xml junto al ejecutable e ignora la ruta pasada como argumento.
+Filename: {app}\WinSW.NET4.exe; Parameters: "stop"; Flags: runhidden; RunOnceId: stop-servicio
+Filename: {app}\WinSW.NET4.exe; Parameters: "uninstall"; Flags: runhidden; RunOnceId: uninstall-servicio
 
 [Code]
 var
@@ -191,16 +194,19 @@ var
   Codigo: Integer;
   ArchivoConfig: String;
   RutaXml: String;
+  RutaXmlGenerada: String;
   PythonBase: String;
   PythonVenv: String;
   DatosDir: String;
 begin
-  RutaXml := ExpandConstant('{app}\app\servicio-comunitario.xml');
+  // WinSW 2.x exige el XML junto al exe con el mismo nombre base.
+  RutaXml := ExpandConstant('{app}\WinSW.NET4.xml');
+  RutaXmlGenerada := ExpandConstant('{app}\app\servicio-comunitario.xml');
 
   if CurStep = ssInstall then
   begin
     if ServicioExiste then
-      Exec(ExpandConstant('{app}\WinSW.NET4.exe'), 'stop "' + RutaXml + '"',
+      Exec(ExpandConstant('{app}\WinSW.NET4.exe'), 'stop',
         '', SW_HIDE, ewWaitUntilTerminated, Codigo);
     if DirExists(ExpandConstant('{app}\app\static')) then
       DelTree(ExpandConstant('{app}\app\static'), True, True, True);
@@ -248,11 +254,17 @@ begin
       Abort();
     end;
 
+    if not CopyFile(RutaXmlGenerada, RutaXml, False) then
+    begin
+      MsgBox('No se pudo copiar la configuración del servicio de Windows.', mbError, MB_OK);
+      Abort();
+    end;
+
     if not ServicioExiste then
-      Exec(ExpandConstant('{app}\WinSW.NET4.exe'), 'install "' + RutaXml + '"',
+      Exec(ExpandConstant('{app}\WinSW.NET4.exe'), 'install',
         '', SW_HIDE, ewWaitUntilTerminated, Codigo);
 
-    Exec(ExpandConstant('{app}\WinSW.NET4.exe'), 'start "' + RutaXml + '"',
+    Exec(ExpandConstant('{app}\WinSW.NET4.exe'), 'start',
       '', SW_HIDE, ewWaitUntilTerminated, Codigo);
   end;
 end;
