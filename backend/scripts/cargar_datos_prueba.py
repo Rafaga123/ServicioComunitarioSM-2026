@@ -175,14 +175,18 @@ def cargar_datos_prueba(
   if faltantes:
     raise FileNotFoundError("Faltan datos locales de nóminas: " + ", ".join(faltantes))
 
-  grados, bloques = sembrar_datos(session)
+  grados, bloques, articulos = sembrar_datos(session)
   inserciones = ejecutar_seed(session, ruta_sql)
   horarios = cargar_horarios(session, ruta_json, actualizar_horarios)
   docentes = reclasificar_docentes_sin_materias(session)
   usuarios = crear_usuarios_prueba(session, clave)
 
   return {
-    "catalogo": {"grados_nuevos": grados, "bloques_nuevos": bloques},
+    "catalogo": {
+      "grados_nuevos": grados,
+      "bloques_nuevos": bloques,
+      "articulos_nuevos": articulos,
+    },
     "sql_inserciones": inserciones,
     "horarios": horarios,
     "docentes": docentes,
@@ -251,8 +255,9 @@ def main() -> None:
   docentes = resumen["docentes"]
   usuarios = resumen["usuarios"]
   print(
-    f"Catálogo base: {catalogo['grados_nuevos']} grados y "
-    f"{catalogo['bloques_nuevos']} bloques nuevos"
+    f"Catálogo base: {catalogo['grados_nuevos']} grados, "
+    f"{catalogo['bloques_nuevos']} bloques y "
+    f"{catalogo['articulos_nuevos']} artículos nuevos"
   )
   print(f"SQL: {resumen['sql_inserciones']} INSERT ejecutados (idempotente)")
   print(
