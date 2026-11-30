@@ -1,6 +1,6 @@
 # Despliegue e instalador
 
-El backend ya está preparado para correrse como servicio de Windows (Fase A) y el proyecto genera `setup.exe` con Inno Setup (Fase B). El artefacto actual está compilado en `backend/installer/output/setup.exe` (~52 MB) y se regenera en una PC Windows con `build_release.ps1`.
+El backend ya está preparado para correrse como servicio de Windows (Fase A) y el proyecto genera `setup.exe` con Inno Setup (Fase B). El artefacto actual está compilado en `backend/installer/output/setup.exe` (~156 MB) y se regenera en una PC Windows con `build_release.ps1`.
 
 > **Estado (2026-11-30):** instalación limpia probada en una PC con solo PostgreSQL y Tailscale; el servicio arrancó y se accedió desde otra PC por Tailscale. La desinstalación también se probó. El **upgrade** sobre una instalación existente sigue pendiente.
 
@@ -107,11 +107,15 @@ La clave de `postgres` solo se usa para crear el rol; **no se guarda** en el `.e
 
 ## Construcción de `setup.exe`
 
-En una PC Windows con acceso a internet y Node/npm (Inno Setup 6.7+ se instala automáticamente si no está):
+En una PC Windows con acceso a internet, Node/npm y Windows PowerShell 5.1 (`powershell.exe`). Inno Setup 6.7+ se instala automáticamente si no está:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File backend\installer\build_release.ps1
 ```
+
+> **PowerShell:** el script usa `System.Drawing`/GDI+ y `csc.exe` de .NET Framework para generar el icono y el ejecutable de la bandeja. Si se invoca desde PowerShell 7+ (por ejemplo `.\backend\installer\build_release.ps1` en Windows Terminal), detecta la edición y **se relanza solo en Windows PowerShell 5.1**; no hay que cambiar de terminal.
+>
+> **Node:** se recomienda Node.js 22 o 24 LTS. Con Node 25, `npm` muestra advertencias `EBADENGINE` de algunas dependencias de desarrollo; no bloquean la compilación.
 
 El script hace, en orden:
 
@@ -122,6 +126,10 @@ El script hace, en orden:
 5. Convierte `backend/app/assets/logo_santa_marta_grande.png` en `installer/payload/logo_santa_marta.ico` (7 tamaños: 16 a 256 px) y compila `installer/tools/Bandeja.cs` con el icono embebido.
 6. Limpia `__pycache__` y `.pyc`/`.pyo` del código que se va a copiar.
 7. Compila `installer/servicio-comunitario.iss` con `iscc`. Si no hay `ISCC.exe`, el script instala Inno Setup 6.7.3 con winget; si winget no está disponible, descarga el instalador oficial y lo ejecuta en modo silencioso.
+
+Si la máquina de build no tiene .NET Framework 4.x, no se puede compilar `ServicioComunitarioBandeja.exe`: el script lo avisa con `Write-Warning` y el `.iss` cae al respaldo `tools\bandeja.ps1`. El instalador sigue siendo válido, pero el icono de bandeja se ejecuta como script de PowerShell en lugar de un `.exe` con nombre propio. Lo mismo aplica si falta el icono: se avisa y los accesos directos quedan sin el logo.
+
+> **Nombre del artefacto:** Inno Setup advierte que Windows intercepta cualquier ejecutable llamado `setup.exe` con shims de compatibilidad (riesgo teórico de carga de DLL). Es una advertencia, no un error: el instalador funciona. Para eliminarla habría que cambiar `OutputBaseFilename` en el `.iss` y las referencias de esta guía.
 
 Los SHA256 esperados de Python, WinSW e Inno Setup están en `backend/installer/hashes.json` y se verifican antes de usarlos. El resultado es:
 

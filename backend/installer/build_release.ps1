@@ -6,6 +6,23 @@ param(
   [switch]$OmitirCompilacion
 )
 
+# Este script usa .NET Framework: System.Drawing/GDI+ para el icono y csc.exe
+# para el ejecutable de la bandeja. PowerShell 7+ trae esas APIs reenviadas a
+# ensamblados distintos y Add-Type falla con CS1069/CS0012. Si se invoca desde
+# PowerShell 7 o superior, se relanza en Windows PowerShell 5.1.
+if ($PSVersionTable.PSEdition -eq 'Core') {
+  $powershell51 = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  if (-not (Test-Path $powershell51)) {
+    throw 'Se requiere Windows PowerShell 5.1 (powershell.exe) para compilar el instalador.'
+  }
+  $reintento = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath)
+  if ($OmitirFrontend) { $reintento += '-OmitirFrontend' }
+  if ($OmitirCompilacion) { $reintento += '-OmitirCompilacion' }
+  Write-Host 'PowerShell detectado: 7+. Relanzando en Windows PowerShell 5.1...'
+  & $powershell51 @reintento
+  exit $LASTEXITCODE
+}
+
 $ErrorActionPreference = 'Stop'
 
 $InstallerDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -229,6 +246,20 @@ function Limpiar-PyCache {
     Remove-Item -Force -ErrorAction SilentlyContinue
 }
 
+function Assert-Payload {
+  # El .iss usa la bandeja y el icono con "skipifsourcedoesntexist": si faltan,
+  # el setup compila pero pierde el icono de bandeja y el logo. Avisamos fuerte
+  # para que no pase inadvertido (fue el origen del error de compilación previo).
+  $bandeja = Join-Path $PayloadDir 'ServicioComunitarioBandeja.exe'
+  if (-not (Test-Path $bandeja)) {
+    Write-Warning 'No se generó payload\ServicioComunitarioBandeja.exe. El .iss usará el respaldo bandeja.ps1 (sin icono propio en la bandeja).'
+  }
+  $icono = Join-Path $PayloadDir 'logo_santa_marta.ico'
+  if (-not (Test-Path $icono)) {
+    Write-Warning 'No se generó payload\logo_santa_marta.ico. Los accesos directos y el setup quedarán sin el logo institucional.'
+  }
+}
+
 function Compilar-Setup {
   $iscc = Get-Iscc
   New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
@@ -245,5 +276,6 @@ New-WinSwPayload
 New-WheelsPayload
 New-Icono
 New-BandejaExe
+Assert-Payload
 Limpiar-PyCache
 if (-not $OmitirCompilacion) { Compilar-Setup }
