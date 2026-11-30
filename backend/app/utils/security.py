@@ -12,7 +12,11 @@ from sqlmodel import Session
 
 from app.core.config import ACCESS_TOKEN_EXPIRE_MINUTES, ALGORITHM, SECRET_KEY
 from app.models.db import Usuarios
-from app.models.enums import NivelEducativo, RolesUsuario
+from app.models.enums import (
+  EspecialidadCoordinador,
+  NivelEducativo,
+  RolesUsuario,
+)
 from app.models.session import get_session
 from app.utils.tokens_revocados import esta_revocado
 
@@ -216,6 +220,120 @@ def requerir_operador(
       detail="La cuenta no tiene un nivel educativo asignado",
     )
 
+  return usuario_actual
+
+
+def _exigir_nivel_asignado(usuario: Usuarios) -> None:
+  """Comprueba que un operador tenga un nivel educativo asignado."""
+  if usuario.nivel is None:
+    raise HTTPException(
+      status_code=status.HTTP_403_FORBIDDEN,
+      detail="La cuenta no tiene un nivel educativo asignado",
+    )
+
+
+def requerir_academico(
+  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+) -> Usuarios:
+  """Exige administrador o coordinador con especialidad académica."""
+  if usuario_actual.rol == RolesUsuario.administrador:
+    return usuario_actual
+
+  if (
+    usuario_actual.rol != RolesUsuario.coordinador
+    or usuario_actual.especialidad != EspecialidadCoordinador.academico
+  ):
+    raise HTTPException(
+      status_code=status.HTTP_403_FORBIDDEN,
+      detail=(
+        "Solo el administrador o el coordinador académico pueden "
+        "realizar esta acción"
+      ),
+    )
+
+  _exigir_nivel_asignado(usuario_actual)
+  return usuario_actual
+
+
+def requerir_lectura_gestion(
+  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+) -> Usuarios:
+  """Permite lectura de gestión a admin, coordinador académico y secretaría."""
+  if usuario_actual.rol == RolesUsuario.administrador:
+    return usuario_actual
+
+  if usuario_actual.rol == RolesUsuario.coordinador:
+    if usuario_actual.especialidad != EspecialidadCoordinador.academico:
+      raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="El coordinador conductual no accede a la gestión académica",
+      )
+    _exigir_nivel_asignado(usuario_actual)
+    return usuario_actual
+
+  if usuario_actual.rol == RolesUsuario.secretaria:
+    _exigir_nivel_asignado(usuario_actual)
+    return usuario_actual
+
+  raise HTTPException(
+    status_code=status.HTTP_403_FORBIDDEN,
+    detail="No tienes permisos para consultar la gestión académica",
+  )
+
+
+def requerir_lectura_apoyo(
+  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+) -> Usuarios:
+  """Permite consultas de apoyo a cualquier usuario con nivel.
+
+  Se usa en búsquedas y fichas que necesitan los formularios de pases y
+  reportes (estudiante, sección, horario). No habilita la gestión académica.
+  """
+  if usuario_actual.rol == RolesUsuario.administrador:
+    return usuario_actual
+
+  if usuario_actual.rol not in (
+    RolesUsuario.coordinador,
+    RolesUsuario.secretaria,
+  ):
+    raise HTTPException(
+      status_code=status.HTTP_403_FORBIDDEN,
+      detail="No tienes permisos para consultar estos datos",
+    )
+
+  _exigir_nivel_asignado(usuario_actual)
+  return usuario_actual
+
+
+def requerir_pases(
+  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+) -> Usuarios:
+  """Exige secretaría con nivel; el administrador y coordinadores no acceden."""
+  if usuario_actual.rol != RolesUsuario.secretaria:
+    raise HTTPException(
+      status_code=status.HTTP_403_FORBIDDEN,
+      detail="Solo la secretaría puede gestionar pases",
+    )
+
+  _exigir_nivel_asignado(usuario_actual)
+  return usuario_actual
+
+
+def requerir_reportes(
+  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+) -> Usuarios:
+  """Exige un coordinador con nivel.
+
+  Los coordinadores creados antes de la migración pueden no tener área;
+  siguen accediendo a reportes hasta que el administrador se la asigne.
+  """
+  if usuario_actual.rol != RolesUsuario.coordinador:
+    raise HTTPException(
+      status_code=status.HTTP_403_FORBIDDEN,
+      detail="Solo los coordinadores pueden gestionar reportes",
+    )
+
+  _exigir_nivel_asignado(usuario_actual)
   return usuario_actual
 
 

@@ -21,7 +21,7 @@ class EsquemaBase(SQLModel):
 
 
 class Usuarios(EsquemaBase, table=True):
-  """Cuenta de acceso con rol, nivel educativo y versión de tokens."""
+  """Cuenta de acceso con rol, nivel, especialidad y versión de tokens."""
   __tablename__ = "usuarios"
   __table_args__ = (
     Index(
@@ -38,6 +38,9 @@ class Usuarios(EsquemaBase, table=True):
   # El administrador opera sin nivel (None); coordinador y secretaria
   # siempre deben pertenecer a ESCUELA o LICEO.
   nivel: en.NivelEducativo | None = Field(default=None)
+  # Solo el coordinador se divide por área. El administrador es global y
+  # la secretaría no lleva especialidad.
+  especialidad: en.EspecialidadCoordinador | None = Field(default=None)
 
   # Contador de versión del JWT. Cada cambio de clave, baja o transferencia
   # de administrador lo incrementa y revoca todos los tokens emitidos
@@ -89,6 +92,25 @@ class Grados(EsquemaBase, table=True):
 
   secciones: list["Secciones"] = Relationship(back_populates="grado")
   asignaturas: list["Asignaturas"] = Relationship(back_populates="grado")
+
+
+class Articulos(EsquemaBase, table=True):
+  """Artículo de faltas del reglamento, con su gravedad institucional.
+
+  `numero` es texto porque hay artículos combinados («36 y 37», «71 y 75»).
+  La gravedad forma parte de la clave: el artículo 68 existe en ambas.
+  No se vincula a un reglamento: los selects son independientes.
+  """
+  __tablename__ = "articulos"
+  __table_args__ = (
+    Index("uq_articulos_numero_gravedad", "numero", "gravedad", unique=True),
+  )
+  id: int | None = Field(default=None, primary_key=True)
+  numero: str = Field(index=True)
+  texto: str
+  gravedad: en.NivelGravedad
+
+  reportes: list["Reportes"] = Relationship(back_populates="articulo_rel")
 
 
 class AsignaturasDocentes(EsquemaBase, table=True):
@@ -193,11 +215,15 @@ class Secciones(EsquemaBase, table=True):
 
 
 class PeriodosLectivos(EsquemaBase, table=True):
-  """Periodo lectivo con el año de inicio y su estado activo."""
+  """Periodo lectivo de un nivel, con su año de inicio y su estado."""
   __tablename__ = "periodos_lectivos"
+  __table_args__ = (
+    Index("uq_periodos_anio_nivel", "anio", "nivel", unique=True),
+  )
   id: int | None = Field(default=None, primary_key=True)
   anio: int = Field(index=True)
-  # Solo un periodo puede estar activo; `cerrado` es terminal y lo escribe el cierre.
+  nivel: en.NivelEducativo = Field(default=en.NivelEducativo.escuela, index=True)
+  # Solo un periodo por nivel puede estar activo; `cerrado` es terminal.
   activo: bool = Field(default=False, index=True)
   cerrado: bool = Field(default=False, index=True)
   fecha_cierre: NaiveDatetime | None = Field(default=None)
@@ -250,8 +276,10 @@ class Reportes(EsquemaBase, table=True):
   id_asignatura: int | None = Field(default=None, foreign_key="asignaturas.id")
 
   incidencia: str
-  articulo: int
-  reglamento: en.Reglamentos
+  # `articulo` es el id del catálogo. Es nulo en reportes académicos, que
+  # tampoco llevan reglamento.
+  articulo: int | None = Field(default=None, foreign_key="articulos.id")
+  reglamento: en.Reglamentos | None = Field(default=None)
 
   defensa: str  # Defensa escrita del estudiante
   nivel_gravedad: en.NivelGravedad = Field(default=en.NivelGravedad.leve)
@@ -276,6 +304,7 @@ class Reportes(EsquemaBase, table=True):
   usuario: Usuarios = Relationship(back_populates="reportes")
   docente: Docentes | None = Relationship()
   asignatura: Asignaturas | None = Relationship()
+  articulo_rel: Articulos | None = Relationship(back_populates="reportes")
 
 
 class Pases(EsquemaBase, table=True):

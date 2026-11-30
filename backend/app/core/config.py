@@ -35,9 +35,10 @@ STORAGE_ROOT = os.getenv("STORAGE_ROOT", r"C:\sistema")
 ARCHIVOS_MAX_BYTES = 5 * 1024 * 1024
 
 # Reutilizar un PDF existente cuando la firma de sus datos no cambió.
-# Desactivado por defecto: requiere aprobación explícita en el entorno.
+# Activado por defecto; se puede desactivar explícitamente con la variable
+# de entorno en False.
 REUTILIZAR_DOCUMENTOS_IGUALES = (
-  os.getenv("REUTILIZAR_DOCUMENTOS_IGUALES", "False").lower() == "true"
+  os.getenv("REUTILIZAR_DOCUMENTOS_IGUALES", "True").lower() == "true"
 )
 
 # Configuración de los tokens JWT

@@ -34,12 +34,7 @@ from app.models.db import (
   Secciones,
   Usuarios,
 )
-from app.models.enums import (
-  ModuloAuditoria,
-  NivelEducativo,
-  RolesUsuario,
-  TipoPase,
-)
+from app.models.enums import ModuloAuditoria, NivelEducativo, TipoPase
 from app.models.schemas import (
   ActualizacionPase,
   CrearPase,
@@ -51,7 +46,7 @@ from app.utils.nombres import nombre_completo
 from app.utils.pdf import construir_pdf_registro
 from app.utils.periodos import periodo_lectivo_efectivo
 from app.utils.security import (
-  requerir_roles,
+  requerir_pases,
   resolver_nivel,
   validar_acceso_nivel,
 )
@@ -67,11 +62,6 @@ from app.utils.storage import (
 )
 
 router = APIRouter(prefix="/pases", tags=["Pases"])
-requerir_personal = requerir_roles(
-  RolesUsuario.administrador,
-  RolesUsuario.coordinador,
-  RolesUsuario.secretaria,
-)
 
 # 3 pases previos + el actual = el cuarto del mes, que exige autorizador.
 LIMITE_SIN_AUTORIZADOR = 3
@@ -249,7 +239,7 @@ def listar_pases(
   nivel: NivelEducativo | None = None,
   paginacion: Paginacion = Depends(),
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_pases),
 ):
   """Devuelve una página de pases activos."""
   consulta = filtro_activos(select(Pases), Pases)
@@ -258,7 +248,7 @@ def listar_pases(
   consulta = consulta.join(Grados, Secciones.id_grado == Grados.id)
 
   nivel = resolver_nivel(usuario_actual, nivel)
-  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo)
+  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo, nivel)
   if nivel is not None:
     consulta = consulta.where(Grados.nivel == nivel)
   if id_estudiante is not None:
@@ -293,7 +283,7 @@ def listar_pases(
 def obtener_pase(
   pase_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_pases),
 ):
   """Devuelve un pase activo por su identificador."""
   pase = _obtener_pase_activo(session, pase_id)
@@ -314,7 +304,7 @@ def obtener_pase(
 def exportar_pase_pdf(
   pase_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_pases),
 ):
   """Genera un PDF básico del pase; el diseño definitivo se ajustará después."""
   pase = _obtener_pase_activo(session, pase_id)
@@ -365,7 +355,7 @@ def exportar_pase_pdf(
 def registrar_pase(
   pase_in: CrearPase,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_pases),
 ):
   """Registra un pase disciplinario."""
   estudiante = _obtener_estudiante_activo(session, pase_in.id_estudiante)
@@ -420,7 +410,7 @@ def actualizar_pase(
   pase_id: int,
   pase_in: ActualizacionPase,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_pases),
 ):
   """Actualiza un pase activo."""
   pase_db = _obtener_pase_activo(session, pase_id)
@@ -483,7 +473,7 @@ def actualizar_pase(
 def eliminar_pase(
   pase_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_pases),
 ) -> None:
   """Marca un pase como eliminado."""
   pase_db = _obtener_pase_activo(session, pase_id)
@@ -518,7 +508,7 @@ def subir_pase_archivo(
   pase_id: int,
   archivo: UploadFile = File(...),
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_pases),
 ):
   """Guarda el archivo adjunto de un pase."""
   pase = _obtener_pase_activo(session, pase_id)
@@ -571,7 +561,7 @@ def descargar_pase_archivo(
   pase_id: int,
   inline: bool = Query(default=False),
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_pases),
 ):
   """Devuelve el archivo adjunto de un pase."""
   pase = _obtener_pase_activo(session, pase_id)
@@ -604,7 +594,7 @@ def descargar_pase_archivo(
 def quitar_pase_archivo(
   pase_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_pases),
 ) -> None:
   """Elimina el archivo adjunto de un pase."""
   pase = _obtener_pase_activo(session, pase_id)

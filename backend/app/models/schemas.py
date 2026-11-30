@@ -51,6 +51,23 @@ class CrearUsuario(SQLModel):
   # Coordinador y secretaria siempre pertenecen a un nivel. El
   # administrador se crea por script o se obtiene al transferir el rol.
   nivel: en.NivelEducativo
+  # Solo el coordinador se divide por área; la secretaría no lleva área.
+  especialidad: en.EspecialidadCoordinador | None = None
+
+  @model_validator(mode="after")
+  def validar_especialidad(self):
+    """Exige especialidad al coordinador y la prohíbe en secretaría."""
+    if (
+      self.rol == en.RolesAsignables.coordinador
+      and self.especialidad is None
+    ):
+      raise ValueError("El coordinador requiere una especialidad")
+    if (
+      self.rol == en.RolesAsignables.secretaria
+      and self.especialidad is not None
+    ):
+      raise ValueError("La secretaría no lleva especialidad")
+    return self
 
 
 class PeticionUsuario(SQLModel):
@@ -59,6 +76,7 @@ class PeticionUsuario(SQLModel):
   nombre: str
   rol: en.RolesUsuario
   nivel: en.NivelEducativo | None = None
+  especialidad: en.EspecialidadCoordinador | None = None
 
 
 class ActualizarUsuario(SQLModel):
@@ -66,9 +84,20 @@ class ActualizarUsuario(SQLModel):
   nombre: str | None = Field(default=None, min_length=1, max_length=100)
   rol: en.RolesAsignables | None = None
   nivel: en.NivelEducativo | None = None
+  especialidad: en.EspecialidadCoordinador | None = None
   # Reset de clave por parte del administrador. Opcional: si no viene,
   # el PUT sigue actualizando solo nombre/rol/nivel como siempre.
   clave: str | None = Field(default=None, min_length=8, max_length=72)
+
+  @model_validator(mode="after")
+  def validar_especialidad_explicita(self):
+    """Impide enviar especialidad al convertir una cuenta en secretaría."""
+    if (
+      self.rol == en.RolesAsignables.secretaria
+      and self.especialidad is not None
+    ):
+      raise ValueError("La secretaría no lleva especialidad")
+    return self
 
 
 class CambiarClave(SQLModel):
@@ -452,6 +481,7 @@ class PeticionPeriodoLectivo(SQLModel):
   """Datos visibles de un periodo lectivo."""
   id: int | None = None
   anio: int = Field(ge=2000)
+  nivel: en.NivelEducativo
   activo: bool = False
   cerrado: bool = False
 
@@ -459,6 +489,7 @@ class PeticionPeriodoLectivo(SQLModel):
 class CrearPeriodoLectivo(SQLModel):
   """Datos para crear un periodo lectivo."""
   anio: int = Field(ge=2000)
+  nivel: en.NivelEducativo
   activo: bool = False
 
 
@@ -468,17 +499,25 @@ class ActualizarPeriodoLectivo(SQLModel):
   cerrado: bool | None = None
 
 
+class PeticionArticulo(SQLModel):
+  """Artículo del catálogo disponible para los reportes conductuales."""
+  id: int
+  numero: str
+  texto: str
+  gravedad: en.NivelGravedad
+
+
 class CrearReporte(SQLModel):
   """Datos para registrar un reporte disciplinario."""
   id_estudiante: int
   id_docente: int | None = None
   id_asignatura: int | None = None
 
-  articulo: int = Field(ge=1)
-  reglamento: en.Reglamentos
+  articulo: int | None = Field(default=None, ge=1)
+  reglamento: en.Reglamentos | None = None
   incidencia: str = Field(min_length=1)
   defensa: str = Field(min_length=1)
-  nivel_gravedad: en.NivelGravedad = en.NivelGravedad.leve
+  nivel_gravedad: en.NivelGravedad
   categoria: en.CategoriaReportes
   fecha: datetime
 
@@ -487,6 +526,21 @@ class CrearReporte(SQLModel):
   def normalizar_fecha(cls, valor: datetime) -> datetime:
     """Convierte la fecha a hora de Caracas."""
     return _normalizar_fecha_caracas(valor)
+
+  @model_validator(mode="after")
+  def validar_campos_por_categoria(self) -> "CrearReporte":
+    """El reglamento y el artículo son exclusivos de los reportes conductuales."""
+    if self.categoria == en.CategoriaReportes.conducta:
+      if self.reglamento is None or self.articulo is None:
+        raise ValueError(
+          "Los reportes conductuales exigen reglamento y artículo"
+        )
+    elif self.reglamento is not None or self.articulo is not None:
+      raise ValueError(
+        "Los reportes académicos no llevan reglamento ni artículo"
+      )
+
+    return self
 
 
 class ActualizarReporte(SQLModel):
@@ -517,8 +571,11 @@ class PeticionReporte(SQLModel):
   id_docente: int | None = None
   id_asignatura: int | None = None
 
-  articulo: int
-  reglamento: en.Reglamentos
+  articulo: int | None = None
+  reglamento: en.Reglamentos | None = None
+  # Textos derivados del catálogo; no se guardan en el reporte.
+  articulo_numero: str | None = None
+  articulo_texto: str | None = None
   incidencia: str
   defensa: str
   nivel_gravedad: en.NivelGravedad
@@ -543,20 +600,27 @@ class PeticionReporte(SQLModel):
 
 
 class SolicitudCierreAnio(SQLModel):
-  """Parámetros solicitados para ejecutar el cierre de año."""
+  """Parámetros solicitados para ejecutar el cierre de un nivel.
+
+  Si no se envía `periodo_siguiente`, el backend usa `periodo_actual + 1`.
+  """
   periodo_actual: int = Field(ge=2000)
-  periodo_siguiente: int = Field(ge=2000)
+  periodo_siguiente: int | None = Field(default=None, ge=2000)
 
 
 class PeticionCierreAnio(SQLModel):
   """Resultado del cierre de año ejecutado."""
+  nivel: en.NivelEducativo
   periodo_cerrado: int
   periodo_activado: int
-  documentos_generados: int
+  # Los PDFs ya no se generan en el cierre: se piden bajo demanda en Listados.
+  documentos_generados: int = 0
   estudiantes_promovidos: int
   egresados: int
   secciones_creadas: int
   asignaturas_creadas: int
+  estudiantes_que_entran_desde_otro_nivel: int = 0
+  advertencias: list[str] = []
 
 
 class SolicitudListado(SQLModel):

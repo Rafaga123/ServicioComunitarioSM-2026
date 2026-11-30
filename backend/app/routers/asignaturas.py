@@ -20,11 +20,7 @@ from app.models.db import (
   PeriodosLectivos,
   Usuarios,
 )
-from app.models.enums import (
-  ModuloAuditoria,
-  NivelEducativo,
-  RolesUsuario,
-)
+from app.models.enums import ModuloAuditoria, NivelEducativo
 from app.models.schemas import (
   ActualizarAsignatura,
   CrearAsignatura,
@@ -36,15 +32,15 @@ from app.utils.auditoria import registrar_auditoria
 from app.utils.nombres import nombre_completo
 from app.utils.periodos import periodo_lectivo_efectivo
 from app.utils.security import (
-  obtener_usuario_actual,
-  requerir_roles,
+  requerir_academico,
+  requerir_lectura_apoyo,
+  requerir_lectura_gestion,
   resolver_nivel,
   validar_acceso_nivel,
 )
 from app.utils.soft_delete import marcar_eliminado
 
 router = APIRouter(prefix="/asignaturas", tags=["Asignaturas"])
-requerir_admin = requerir_roles(RolesUsuario.administrador)
 
 
 def _obtener_asignatura_activa(session: Session, asignatura_id: int) -> Asignaturas:
@@ -139,16 +135,19 @@ def _validar_grado_liceo(session: Session, id_grado: int) -> Grados:
 
 
 def _validar_periodo(session: Session, periodo_lectivo: int) -> PeriodosLectivos:
+  # Las asignaturas son de Liceo: el periodo de Escuela con el mismo año no
+  # sirve para crearlas ni para modificarlas.
   periodo = session.exec(
     select(PeriodosLectivos).where(
       PeriodosLectivos.anio == periodo_lectivo,
+      PeriodosLectivos.nivel == NivelEducativo.liceo,
       PeriodosLectivos.fecha_eliminacion.is_(None),
     )
   ).first()
   if not periodo or periodo.cerrado:
     raise HTTPException(
       status_code=status.HTTP_400_BAD_REQUEST,
-      detail="El periodo lectivo no existe o está cerrado",
+      detail="El periodo lectivo de liceo no existe o está cerrado",
     )
 
   return periodo
@@ -158,6 +157,7 @@ def _obtener_periodo_activo(session: Session) -> PeriodosLectivos:
   periodo = session.exec(
     select(PeriodosLectivos).where(
       PeriodosLectivos.activo,
+      PeriodosLectivos.nivel == NivelEducativo.liceo,
       PeriodosLectivos.fecha_eliminacion.is_(None),
     )
   ).first()
@@ -221,14 +221,14 @@ def listar_asignaturas(
   id_grado: int | None = None,
   periodo_lectivo: int | None = None,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Devuelve una página de asignaturas activas."""
   consulta = filtro_activos(select(Asignaturas), Asignaturas)
   consulta = consulta.join(Grados, Asignaturas.id_grado == Grados.id)
 
   nivel = resolver_nivel(usuario_actual, nivel)
-  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo)
+  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo, nivel)
   if nivel is not None:
     consulta = consulta.where(Grados.nivel == nivel)
   if id_grado is not None:
@@ -253,7 +253,7 @@ def listar_asignaturas(
 def obtener_asignatura(
   asignatura_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_apoyo),
 ):
   """Devuelve una asignatura activa por su identificador."""
   asignatura = _obtener_asignatura_activa(session, asignatura_id)
@@ -267,10 +267,11 @@ def obtener_asignatura(
 def registrar_asignatura(
   asignatura_in: CrearAsignatura,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Registra una asignatura de liceo."""
   grado = _validar_grado_liceo(session, asignatura_in.id_grado)
+  validar_acceso_nivel(usuario_actual, grado.nivel)
   if asignatura_in.periodo_lectivo is not None:
     periodo = _validar_periodo(session, asignatura_in.periodo_lectivo)
   else:
@@ -307,10 +308,11 @@ def actualizar_asignatura(
   asignatura_id: int,
   asignatura_in: ActualizarAsignatura,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Actualiza una asignatura activa."""
   asignatura_db = _obtener_asignatura_activa(session, asignatura_id)
+  validar_acceso_nivel(usuario_actual, asignatura_db.grado.nivel)
   datos_actualizar = asignatura_in.model_dump(exclude_unset=True, exclude_none=True)
 
   if "periodo_lectivo" in datos_actualizar:
@@ -327,7 +329,8 @@ def actualizar_asignatura(
 
   nuevo_grado_id = datos_actualizar.get("id_grado", asignatura_db.id_grado)
   if "id_grado" in datos_actualizar and nuevo_grado_id != asignatura_db.id_grado:
-    _validar_grado_liceo(session, nuevo_grado_id)
+    nuevo_grado = _validar_grado_liceo(session, nuevo_grado_id)
+    validar_acceso_nivel(usuario_actual, nuevo_grado.nivel)
     _validar_duplicado_asignatura(
       session,
       nuevo_grado_id,
@@ -381,10 +384,11 @@ def actualizar_asignatura(
 def eliminar_asignatura(
   asignatura_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ) -> None:
   """Marca una asignatura como eliminada."""
   asignatura_db = _obtener_asignatura_activa(session, asignatura_id)
+  validar_acceso_nivel(usuario_actual, asignatura_db.grado.nivel)
 
   if session.exec(
     select(Horarios).where(
@@ -425,7 +429,7 @@ def eliminar_asignatura(
 def listar_docentes_asignatura(
   asignatura_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_apoyo),
 ):
   """Devuelve los docentes vinculados a una asignatura."""
   asignatura = _obtener_asignatura_activa(session, asignatura_id)
@@ -438,11 +442,13 @@ def vincular_docente(
   asignatura_id: int,
   docente_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Vincula un docente a una asignatura."""
   asignatura = _obtener_asignatura_activa(session, asignatura_id)
   docente = _obtener_docente_activo(session, docente_id)
+  validar_acceso_nivel(usuario_actual, asignatura.grado.nivel)
+  validar_acceso_nivel(usuario_actual, docente.nivel)
 
   if docente.nivel != NivelEducativo.liceo:
     raise HTTPException(
@@ -494,11 +500,13 @@ def desvincular_docente(
   asignatura_id: int,
   docente_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ) -> None:
   """Desvincula un docente de una asignatura."""
   asignatura = _obtener_asignatura_activa(session, asignatura_id)
   docente = _obtener_docente_activo(session, docente_id)
+  validar_acceso_nivel(usuario_actual, asignatura.grado.nivel)
+  validar_acceso_nivel(usuario_actual, docente.nivel)
   link = session.exec(
     select(AsignaturasDocentes).where(
       AsignaturasDocentes.id_asignatura == asignatura_id,

@@ -82,6 +82,7 @@ def iniciar_sesion(
     "sub": str(usuario_db.id),
     "rol": usuario_db.rol.value,
     "nivel": usuario_db.nivel.value if usuario_db.nivel else None,
+    "esp": usuario_db.especialidad.value if usuario_db.especialidad else None,
   }
 
   token_jwt = crear_token_acceso(datos_token, usuario_db.version_tokens)

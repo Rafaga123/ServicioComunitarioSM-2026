@@ -20,7 +20,7 @@ def create_db_tables():
   aplicar_migraciones(engine)
 
 
-def inicializar_base_datos() -> tuple[int, int]:
+def inicializar_base_datos() -> tuple[int, int, int]:
   """Crea el esquema, solicita la limpieza de revocaciones y carga la semilla."""
 
   create_db_tables()

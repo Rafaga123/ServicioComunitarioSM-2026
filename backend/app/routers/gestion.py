@@ -31,9 +31,11 @@ from app.services.cierre import cerrar_anio as cerrar_anio_servicio
 from app.utils.auditoria import registrar_auditoria
 from app.utils.periodos import periodo_activo, periodo_lectivo_efectivo
 from app.utils.security import (
-  obtener_usuario_actual,
+  requerir_academico,
+  requerir_lectura_gestion,
   requerir_roles,
   resolver_nivel,
+  validar_acceso_nivel,
 )
 
 router = APIRouter(prefix="/gestion", tags=["Gestión"])
@@ -228,6 +230,7 @@ def _to_periodo(periodo: PeriodosLectivos) -> PeticionPeriodoLectivo:
   return PeticionPeriodoLectivo(
     id=periodo.id,
     anio=periodo.anio,
+    nivel=periodo.nivel,
     activo=periodo.activo,
     cerrado=periodo.cerrado,
   )
@@ -235,26 +238,31 @@ def _to_periodo(periodo: PeriodosLectivos) -> PeticionPeriodoLectivo:
 
 @router.get("/periodos", response_model=list[PeticionPeriodoLectivo])
 def listar_periodos(
+  nivel: NivelEducativo | None = None,
   session: Session = Depends(get_session),
   usuario_actual: Usuarios = Depends(requerir_roles(RolesUsuario.administrador)),
 ):
-  """Devuelve los periodos lectivos registrados."""
-  periodos = session.exec(
-    select(PeriodosLectivos)
-    .where(PeriodosLectivos.fecha_eliminacion.is_(None))
-    .order_by(PeriodosLectivos.anio.desc())
-  ).all()
+  """Devuelve los periodos lectivos registrados, opcionalmente por nivel."""
+  consulta = select(PeriodosLectivos).where(
+    PeriodosLectivos.fecha_eliminacion.is_(None)
+  )
+  if nivel is not None:
+    consulta = consulta.where(PeriodosLectivos.nivel == nivel)
+
+  periodos = session.exec(consulta.order_by(PeriodosLectivos.anio.desc())).all()
 
   return [_to_periodo(periodo) for periodo in periodos]
 
 
 @router.get("/periodos/activo", response_model=PeticionPeriodoLectivo | None)
 def obtener_periodo_activo(
+  nivel: NivelEducativo | None = None,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
-  """Devuelve el periodo activo para cualquier usuario autenticado."""
-  periodo = periodo_activo(session)
+  """Devuelve el periodo activo del nivel del operador (o el indicado por admin)."""
+  nivel = resolver_nivel(usuario_actual, nivel)
+  periodo = periodo_activo(session, nivel)
 
   return _to_periodo(periodo) if periodo else None
 
@@ -273,17 +281,21 @@ def crear_periodo(
   existente = session.exec(
     select(PeriodosLectivos).where(
       PeriodosLectivos.anio == periodo_in.anio,
+      PeriodosLectivos.nivel == periodo_in.nivel,
       PeriodosLectivos.fecha_eliminacion.is_(None),
     )
   ).first()
   if existente:
     raise HTTPException(
       status_code=status.HTTP_400_BAD_REQUEST,
-      detail="Ya existe un periodo lectivo con ese año",
+      detail="Ya existe un periodo lectivo con ese año para ese nivel",
     )
 
   periodo = PeriodosLectivos(
-    anio=periodo_in.anio, activo=periodo_in.activo, cerrado=False
+    anio=periodo_in.anio,
+    nivel=periodo_in.nivel,
+    activo=periodo_in.activo,
+    cerrado=False,
   )
   session.add(periodo)
   session.flush()
@@ -292,11 +304,12 @@ def crear_periodo(
     otros = session.exec(
       select(PeriodosLectivos).where(
         PeriodosLectivos.id != periodo.id,
+        PeriodosLectivos.nivel == periodo.nivel,
         PeriodosLectivos.activo,
         PeriodosLectivos.fecha_eliminacion.is_(None),
       )
     ).all()
-    # Activar este periodo implica desactivar todos los demás.
+    # Activar este periodo implica desactivar los demás del mismo nivel.
     for otro in otros:
       otro.activo = False
 
@@ -305,7 +318,7 @@ def crear_periodo(
     usuario_actual.id,
     ModuloAuditoria.periodos_lectivos,
     "CREAR",
-    f"Se creó el periodo lectivo {periodo_in.anio}.",
+    f"Se creó el periodo lectivo {periodo_in.anio} de {periodo.nivel.value}.",
   )
 
   session.commit()
@@ -348,11 +361,12 @@ def actualizar_periodo(
     otros = session.exec(
       select(PeriodosLectivos).where(
         PeriodosLectivos.id != periodo_id,
+        PeriodosLectivos.nivel == periodo.nivel,
         PeriodosLectivos.activo,
         PeriodosLectivos.fecha_eliminacion.is_(None),
       )
     ).all()
-    # Activar este periodo implica desactivar todos los demás.
+    # Activar este periodo implica desactivar los demás del mismo nivel.
     for otro in otros:
       otro.activo = False
 
@@ -380,11 +394,11 @@ def obtener_resumen_gestion(
   nivel: NivelEducativo | None = None,
   periodo_lectivo: int | None = None,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Devuelve el resumen agregado de gestión por nivel."""
   nivel = resolver_nivel(usuario_actual, nivel)
-  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo)
+  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo, nivel)
 
   if periodo_lectivo is None:
     return PeticionResumenGestion(
@@ -414,40 +428,72 @@ def obtener_resumen_gestion(
   )
 
 
-@router.post(
-  "/cerrar-anio",
-  response_model=PeticionCierreAnio,
-  responses={
-    status.HTTP_400_BAD_REQUEST: {
-      "description": (
-        "El periodo actual no está activo o ya está cerrado; el periodo "
-        "siguiente debe ser mayor, no estar cerrado y no tener secciones; "
-        "o no existe el grado destino en el catálogo."
-      )
-    },
-    status.HTTP_404_NOT_FOUND: {"description": "Periodo lectivo no encontrado"},
-    status.HTTP_409_CONFLICT: {
-      "description": "El periodo ya fue cerrado por otra solicitud"
-    },
-    status.HTTP_500_INTERNAL_SERVER_ERROR: {
-      "description": "No se encontró la sección destino para promover un estudiante"
-    },
+RESPUESTAS_CIERRE = {
+  status.HTTP_400_BAD_REQUEST: {
+    "description": (
+      "El periodo actual no está activo o ya está cerrado; el periodo "
+      "siguiente debe ser mayor y no estar cerrado; o no existe el grado "
+      "destino en el catálogo."
+    )
   },
-)
-def cerrar_anio(
-  peticion: SolicitudCierreAnio,
-  session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(
-    requerir_roles(RolesUsuario.administrador)
-  ),
-):
-  """Cierra el periodo actual: genera listados y traspasa estudiantes.
+  status.HTTP_403_FORBIDDEN: {
+    "description": "El coordinador intentó cerrar el nivel ajeno"
+  },
+  status.HTTP_404_NOT_FOUND: {"description": "Periodo lectivo no encontrado"},
+  status.HTTP_409_CONFLICT: {
+    "description": "El periodo ya fue cerrado por otra solicitud"
+  },
+  status.HTTP_500_INTERNAL_SERVER_ERROR: {
+    "description": "No se encontró la sección destino para promover un estudiante"
+  },
+}
 
-  El periodo siguiente se crea si no existe (activo y vacío de secciones).
-  """
+
+def _cerrar_nivel(
+  nivel: NivelEducativo,
+  peticion: SolicitudCierreAnio,
+  session: Session,
+  usuario_actual: Usuarios,
+) -> PeticionCierreAnio:
+  """Valida el nivel del operador y delega en el servicio de cierre."""
+  validar_acceso_nivel(usuario_actual, nivel)
+
   return cerrar_anio_servicio(
     session,
     usuario_actual,
+    nivel,
     peticion.periodo_actual,
     peticion.periodo_siguiente,
+  )
+
+
+@router.post(
+  "/cerrar-anio/escuela",
+  response_model=PeticionCierreAnio,
+  responses=RESPUESTAS_CIERRE,
+)
+def cerrar_anio_escuela(
+  peticion: SolicitudCierreAnio,
+  session: Session = Depends(get_session),
+  usuario_actual: Usuarios = Depends(requerir_academico),
+):
+  """Cierra Escuela: promueve a 6to Grado a 1er Año de Liceo."""
+  return _cerrar_nivel(
+    NivelEducativo.escuela, peticion, session, usuario_actual
+  )
+
+
+@router.post(
+  "/cerrar-anio/liceo",
+  response_model=PeticionCierreAnio,
+  responses=RESPUESTAS_CIERRE,
+)
+def cerrar_anio_liceo(
+  peticion: SolicitudCierreAnio,
+  session: Session = Depends(get_session),
+  usuario_actual: Usuarios = Depends(requerir_academico),
+):
+  """Cierra Liceo: egresa a 5to Año y promueve al resto."""
+  return _cerrar_nivel(
+    NivelEducativo.liceo, peticion, session, usuario_actual
   )

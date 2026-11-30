@@ -15,7 +15,8 @@ from app.models.enums import NivelEducativo
 from app.models.schemas import PeticionGrado
 from app.models.session import get_session
 from app.utils.security import (
-  obtener_usuario_actual,
+  requerir_lectura_apoyo,
+  requerir_lectura_gestion,
   resolver_nivel,
   validar_acceso_nivel,
 )
@@ -39,7 +40,7 @@ def listar_grados(
   paginacion: Paginacion = Depends(),
   nivel: NivelEducativo | None = None,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Devuelve los grados activos del catálogo."""
   consulta = filtro_activos(select(Grados), Grados)
@@ -57,7 +58,7 @@ def listar_grados(
 def obtener_grado(
   grado_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_apoyo),
 ):
   """Devuelve un grado activo por su identificador."""
   grado = _obtener_grado_activo(session, grado_id)

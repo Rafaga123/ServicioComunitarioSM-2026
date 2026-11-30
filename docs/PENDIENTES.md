@@ -1,5 +1,10 @@
 # Pendientes
 
+> Actualización **2026-11-29**: este archivo documenta las tareas de listados
+> de noviembre. La política de duplicados sigue vigente para los PDFs
+> **bajo demanda**, pero el cierre de año ya **no genera PDFs** (Fase 3,
+> commits `28736f32` y `9474aabb`). Estado actual en `docs/BACKEND.md`.
+
 Estado al **2026-11-26**, rama `backend-dev`, Tareas 1, 2 y 3
 (commits `f9060`, `b934b` y `612a4`, más el cierre de Tarea 3).
 
@@ -23,16 +28,19 @@ Estado al **2026-11-26**, rama `backend-dev`, Tareas 1, 2 y 3
       siendo solo para administrador.
 
 - [x] **Política de duplicados (Tarea 3).** Firma canónica en `documentos_firmas`
-      con bloqueo `pg_advisory_xact_lock(hashtext(firma))`. Aplica al endpoint,
-      al script batch y al cierre de año. El reemplazo del nombre de archivo ya
-      no es global (`ruta_con_nombre()`). Gobernada por
-      `REUTILIZAR_DOCUMENTOS_IGUALES` (default `False`).
+      con bloqueo `pg_advisory_xact_lock(hashtext(firma))` en PostgreSQL.
+      Aplica al endpoint y al script batch; el cierre de año ya **no genera
+      PDFs**. El reemplazo del nombre de archivo ya no es global
+      (`ruta_con_nombre()`). Gobernada por `REUTILIZAR_DOCUMENTOS_IGUALES`.
 
-- [ ] **Activar `REUTILIZAR_DOCUMENTOS_IGUALES=True`** en el entorno cuando se
-      apruebe el cambio de comportamiento (default `False`). La reutilización
-      ya registra auditoría `REUTILIZAR` y valida nivel antes de devolver el PDF.
+- [x] **Activar `REUTILIZAR_DOCUMENTOS_IGUALES=True`** en código, `.env.example`
+      y entorno local (default `True`). La reutilización registra auditoría
+      `REUTILIZAR` y valida nivel antes de devolver el PDF.
 
-- [ ] **Pruebas `TestClient`** de la matriz de validación y de las rutas relativas.
+- [x] **Pruebas `TestClient`** centralizadas en `backend/tests/`: matriz de
+      permisos, catálogo/reportes, periodos/cierres y reutilización de PDFs.
+      `python -m pytest -q` corre en SQLite; `-m integration` corre en una BD
+      PostgreSQL desechable indicada por `TEST_DATABASE_URL`.
 
 ### Ya resuelto en listados
 

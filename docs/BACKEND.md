@@ -98,7 +98,7 @@ Copy-Item .env.example .env
 | `LIMITE_LOGIN_IP` | No | Intentos totales permitidos por IP en la ventana (incluye logins correctos). Por defecto `20` |
 | `LIMITE_LOGIN_VENTANA_SEGUNDOS` | No | Tamaño de la ventana deslizante. Por defecto `60` |
 | `TOKENS_REVOCADOS_RETENCION_HORAS` | No | Horas que se conserva un `jti` revocado después de su `exp`. Por defecto `24` |
-| `REUTILIZAR_DOCUMENTOS_IGUALES` | No | `True` reutiliza un PDF si los datos del listado no cambiaron. Por defecto `False` |
+| `REUTILIZAR_DOCUMENTOS_IGUALES` | No | `True` reutiliza un PDF si los datos del listado no cambiaron. Por defecto `True`; poner `False` para generar siempre uno nuevo |
 
 Genera una `SECRET_KEY` segura con:
 
@@ -154,6 +154,29 @@ python -m scripts.crear_admin --usuario admin
 
 El script pide la clave dos veces y exige mínimo 8 caracteres. Se niega a crear otro administrador si ya existe uno activo. La transferencia del rol se hace desde `POST /api/usuarios/{usuario_id}/transferir-admin`.
 
+### 2.6 Pruebas automatizadas
+
+Las pruebas viven en `backend/tests/` y no dependen de archivos temporales externos. Instala la dependencia de desarrollo una sola vez:
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+Suite local (SQLite en memoria, sin tocar la base configurada en `.env`):
+
+```bash
+python -m pytest -q
+```
+
+Incluye matriz de permisos, catálogo y reglas de reportes, periodos y cierres por nivel, y reutilización de PDFs. Para ejecutar también el smoke de PostgreSQL, usa una **base desechable** cuyo nombre contenga `test`:
+
+```bash
+TEST_DATABASE_URL=postgresql+psycopg://usuario:clave@127.0.0.1:5432/servicio_test \
+  python -m pytest -m integration -q
+```
+
+Sin `TEST_DATABASE_URL`, esos 3 tests se omiten y el resto corre igual. Cada prueba crea su propio esquema y datos mínimos; no se usa `scripts/cargar_datos_prueba.py`.
+
 ---
 
 ## 3. Estructura del proyecto
@@ -191,8 +214,11 @@ ServicioComunitarioSM-2026/
 │   │   ├── regenerar_horarios_pdf.py       # Reemplaza los PDF de horarios
 │   │   ├── excel.py / generar_sql.py / sembrar_horarios.py  # Generadores
 │   │   └── nominas/               # Export original (ignorado por Git)
+│   ├── tests/                     # Suite centralizada (pytest)
 │   ├── .env.example
-│   └── requirements.txt
+│   ├── requirements.txt
+│   ├── requirements-dev.txt       # pytest
+│   └── pyproject.toml             # Configuración de pytest
 ├── docs/
 │   ├── BACKEND.md                 # Este documento
 │   ├── FRONTEND.md                # Guía corta de conexión y refresco
@@ -356,8 +382,9 @@ Los `422` usan el formato estándar de FastAPI:
 - **Coordinador y secretaria** siempre tienen nivel (`ESCUELA` o `LICEO`) y quedan atados a él.
   - Si envían `?nivel=` con otro nivel: `403`.
   - Si su cuenta no tiene nivel: `403`.
-- El filtro aplica a estudiantes, representantes, docentes, grados, secciones, asignaturas, horarios, pases, reportes y al resumen de gestión.
+- El filtro aplica a estudiantes, representantes, docentes, grados, secciones, asignaturas, horarios, pases, reportes y al resumen de gestión. El período activo por defecto también se resuelve dentro del nivel del operador.
 - **Usuarios** es la excepción: su listado es solo para el administrador.
+- **Catálogos** no filtra por nivel: cualquier usuario autenticado puede leer los artículos.
 
 ---
 
@@ -785,11 +812,11 @@ Reglas:
 
 ### 6.13 Reportes (`/api/reportes`)
 
-Acceso: `ADMINISTRADOR`, `COORDINADOR` y `SECRETARIA`. Los operadores quedan limitados a su nivel.
+Acceso: solo coordinadores (`403` para administrador y secretaría, según la matriz de § 5.1). Los coordinadores quedan limitados a su nivel.
 
 | Método | Ruta | Descripción |
 | --- | --- | --- |
-| GET | `/api/reportes/` | Lista reportes activos. Filtros: `id_estudiante`, `id_seccion`, `id_docente`, `anio`, `mes`, `categoria`, `nivel_gravedad`, `nivel` |
+| GET | `/api/reportes/` | Lista reportes activos. Filtros: `id_estudiante`, `id_seccion`, `id_docente`, `anio`, `mes`, `periodo_lectivo`, `categoria`, `nivel_gravedad`, `nivel` |
 | GET | `/api/reportes/{reporte_id}` | Detalle. `403` si es de otro nivel |
 | GET | `/api/reportes/{reporte_id}/pdf` | Genera un PDF básico del reporte (`application/pdf`). `404` si no existe, `403` si es de otro nivel |
 | POST | `/api/reportes/` | Crea reporte. Devuelve `201` |
@@ -814,7 +841,7 @@ Crear reporte:
   "reglamento": "LOPNNA",
   "incidencia": "Interrupción reiterada de la clase",
   "defensa": "El estudiante explicó lo ocurrido",
-  "nivel_gravedad": "LEVE",
+  "nivel_gravedad": "GRAVE",
   "categoria": "CONDUCTUAL",
   "fecha": "2026-03-02T09:00:00-04:00"
 }
@@ -823,33 +850,43 @@ Crear reporte:
 Reglas:
 
 - **No hay cuota mensual** para reportes.
-- `articulo` es un entero mayor o igual a 1.
-- `reglamento`: `LOPNNA`, `LOE`, `CBV` o `NC`.
-- `nivel_gravedad`: `LEVE` o `GRAVE`.
-- `categoria`: `CONDUCTUAL` o `ACADEMICO`.
+- `articulo` es el **`id` del catálogo** (`GET /api/catalogos/articulos`), no el número impreso del reglamento. Solo para reportes `CONDUCTUAL`; se rechaza con `422` si se envía en un reporte académico.
+- `reglamento`: `LOPNNA`, `LOE`, `CBV` o `NC`. Solo para conductuales; se rechaza con `422` en académicos. Un reporte conductual sin reglamento y artículo también da `422`.
+- `nivel_gravedad`: `LEVE` o `GRAVE`, **obligatorio en ambos tipos**. En conductuales debe coincidir con la gravedad del artículo elegido (`400` si no coincide).
+- `categoria`: `CONDUCTUAL` o `ACADEMICO`. Los académicos no llevan reglamento ni artículo, pero sí exigen `defensa` y gravedad.
+- `defensa` es obligatoria en la creación de cualquier categoría.
 - `id_docente` es opcional; si se envía, debe estar activo y pertenecer al nivel del estudiante.
 - `id_asignatura` es opcional: registra la asignatura durante la cual ocurrió la incidencia. Si se envía, debe estar activa y pertenecer al grado del estudiante. Si también se envía `id_docente`, el docente debe estar vinculado a esa asignatura. Se puede quitar con `null` en `PUT`.
-- La respuesta incluye `estudiante`, `cedula_estudiantil`, `nivel`, `usuario`, `docente` y `asignatura` (nombre de la asignatura, o `null`).
+- La respuesta incluye `estudiante`, `cedula_estudiantil`, `nivel`, `usuario`, `docente` y `asignatura` (nombre de la asignatura, o `null`). Para conductuales también trae `articulo_numero` y `articulo_texto`, derivados del catálogo; no se guardan en el reporte.
+- En `PUT`, pasar de `CONDUCTUAL` a `ACADEMICO` limpia reglamento y artículo automáticamente. El sentido inverso requiere enviar ambos.
 - No existe un campo de estado (“borrador/enviado/atendido”): el contrato actual no lo contempla.
 
-### 6.14 Gestión (`/api/gestion`)
+### 6.14 Catálogos (`/api/catalogos`)
+
+| Método | Ruta | Acceso | Descripción |
+| --- | --- | --- | --- |
+| GET | `/api/catalogos/articulos` | Cualquier usuario autenticado | Devuelve los 52 artículos de faltas con `{ id, numero, texto, gravedad }` |
+
+`numero` es texto porque hay artículos combinados (`36 y 37`, `71 y 75`); el 68 existe dos veces, una LEVE y una GRAVE, y la gravedad forma parte de la clave del catálogo. No hay relación con `reglamento`: el operador elige ambos selects por separado. La semilla crea los artículos que falten en cada arranque.
+
+### 6.15 Gestión (`/api/gestion`)
 
 #### Períodos lectivos
 
 | Método | Ruta | Acceso | Descripción |
 | --- | --- | --- | --- |
-| GET | `/api/gestion/periodos` | Admin | Lista períodos (ordenados por año desc) |
-| GET | `/api/gestion/periodos/activo` | Autenticado | Devuelve el período activo o `null` |
-| POST | `/api/gestion/periodos` | Admin | Crea un período (`anio`, `activo`). Devuelve `201` |
+| GET | `/api/gestion/periodos` | Admin | Lista períodos (ordenados por año desc). Filtro opcional `?nivel=ESCUELA\|LICEO` |
+| GET | `/api/gestion/periodos/activo` | Lectura de gestión | Devuelve el período activo del nivel del operador, o `null`. Admin puede pedir `?nivel=...` |
+| POST | `/api/gestion/periodos` | Admin | Crea un período (`anio`, `nivel`, `activo`). Devuelve `201` |
 | PATCH | `/api/gestion/periodos/{periodo_id}` | Admin | Activa/desactiva; no permite cerrar ni reactivar un período cerrado |
 
 Crear período:
 
 ```json
-{ "anio": 2026, "activo": true }
+{ "anio": 2026, "nivel": "ESCUELA", "activo": true }
 ```
 
-Reglas: `anio ≥ 2000` y único; activar uno desactiva los demás; `cerrado` solo lo escribe el cierre de año.
+Reglas: `anio ≥ 2000` y único **por nivel**; activar uno desactiva los demás **del mismo nivel**; `cerrado` solo lo escribe el cierre de año. Las migraciones existentes adoptan `ESCUELA` para los periodos anteriores.
 
 #### Resumen
 
@@ -888,24 +925,28 @@ Reglas de conteo:
 
 #### Cierre de año
 
-> **Fuera de alcance en esta entrega**: el endpoint está implementado y probado, pero el frontend no expone ruta ni menú y no debe ejecutarse sobre la BD institucional.
+El cierre es **independiente por nivel**: hay dos rutas y cada una solo afecta a su nivel.
 
 | Método | Ruta | Acceso | Descripción |
 | --- | --- | --- | --- |
-| POST | `/api/gestion/cerrar-anio` | Admin | Cierra el período actual, traspasa estudiantes y crea la estructura del siguiente |
+| POST | `/api/gestion/cerrar-anio/escuela` | Admin o coordinador académico de Escuela | Cierra Escuela y promueve 6to Grado a 1er Año de Liceo |
+| POST | `/api/gestion/cerrar-anio/liceo` | Admin o coordinador académico de Liceo | Cierra Liceo, promueve al resto y egresa 5to Año |
 
 ```json
 { "periodo_actual": 2026, "periodo_siguiente": 2027 }
 ```
 
-Devuelve `200` con `{ periodo_cerrado, periodo_activado, documentos_generados, estudiantes_promovidos, egresados, secciones_creadas, asignaturas_creadas }`.
+`periodo_siguiente` es opcional: por defecto es `periodo_actual + 1`. Devuelve `200` con `{ nivel, periodo_cerrado, periodo_activado, documentos_generados, estudiantes_promovidos, egresados, secciones_creadas, asignaturas_creadas, estudiantes_que_entran_desde_otro_nivel, advertencias }`.
 
-- El período actual debe existir (`404` si no), estar activo y abierto; el siguiente debe ser mayor y no tener secciones creadas. Si falta un grado destino en el catálogo se devuelve `400`. El cierre toma `FOR UPDATE` sobre el período actual y revalida su estado: si otra petición lo cerró primero, devuelve `409 "El periodo ya fue cerrado por otra solicitud"` en vez de repetir el traspaso. Estos códigos, junto con el `500` de sección destino ausente, están declarados en OpenAPI.
-- Genera PDFs de nóminas y representantes para todas las secciones, de horarios solo para las de LICEO y un listado general de docentes por nivel. Se preparan en staging y se mueven solo si toda la operación tiene éxito; si falla, se revierten. `documentos_generados` cuenta solo los PDFs movidos: con reutilización activa, los documentos cuya firma ya existe se reutilizan y no se cuentan ni se registran de nuevo.
-- Traspasa estudiantes al siguiente grado (6to Grado → 1er Año) y marca el egreso en 5to Año mediante `fecha_egreso` (solo lectura en la API normal). Los egresados no se traspasan dos veces: se excluyen del traspaso y de los conteos de la nómina vigente.
-- Replica las combinaciones grado+letra existentes **y las de grado+1 hacia las que se promueve** (`secciones_creadas` incluye ambas), sin docentes titulares, y copia los nombres de asignaturas de liceo sin docentes.
+- **No se generan PDFs en el cierre**: `documentos_generados` siempre es `0`. Los listados se piden bajo demanda desde `/api/listados`; no hay modal de resumen posterior al cierre.
+- El coordinador académico solo puede cerrar su nivel; pedir el otro devuelve `403`. Un coordinador conductual o una secretaría reciben `403` en ambas rutas.
+- El período actual debe existir (`404` si no), estar activo y abierto; el siguiente debe ser mayor y no estar cerrado. Puede tener secciones creadas por el cierre del otro nivel: se reutilizan en vez de duplicarse. Si falta un grado destino se devuelve `400`.
+- El cierre toma `FOR UPDATE` sobre el período del nivel y revalida su estado: si otra petición lo cerró primero, devuelve `409 "El periodo ya fue cerrado por otra solicitud"` en vez de repetir el traspaso. Ante `409`, recargar `GET /api/gestion/periodos` y **no reintentar**.
+- El bloqueo es solo del nivel en cierre: cerrar Escuela no impide seguir operando en Liceo ni viceversa.
+- Cerrar Escuela crea/reutiliza las secciones de 1er Año de Liceo para el año siguiente (y su periodo, inactivo) y cuenta esos alumnos en `estudiantes_que_entran_desde_otro_nivel`. Cerrar Liceo clona las asignaturas del año siguiente y marca `fecha_egreso` en 5to Año (solo lectura en la API normal; esos alumnos no se traspasan dos veces).
+- Se replican las combinaciones grado+letra existentes **y las de grado+1 hacia las que se promueve** (`secciones_creadas` incluye ambas), sin docentes titulares. Cada combinación se crea una sola vez aunque ambos niveles cierren en distinto orden.
 
-### 6.15 Listados (`/api/listados`)
+### 6.16 Listados (`/api/listados`)
 
 | Método | Ruta | Acceso | Descripción |
 | --- | --- | --- | --- |
@@ -939,7 +980,7 @@ La respuesta ya trae `Content-Disposition: attachment`; `ruta_relativa` es inter
 - En `/api/listados/documentos`, el operador solo puede consultar su nivel; si fuerza otro `?nivel=`, recibe `403`. El administrador puede filtrar por cualquiera o ver ambos.
 - Los PDF usan hoja carta, margen izquierdo de 4 cm y 3 cm en los demás lados.
 - La ruta incluye el periodo lectivo: `2026-2027/listados/nominas/ESCUELA/1er_grado/U/nomina_2026-2027_1er_grado_U.pdf`. Los generales usan `generales/`: `2026-2027/listados/nominas/ESCUELA/generales/nomina_2026-2027_ESCUELA_general.pdf` o `.../nomina_2026-2027_1er_grado.pdf`. Si el nombre ya existe, se agrega `_v2`, `_v3`, ….
-- Duplicados: con `REUTILIZAR_DOCUMENTOS_IGUALES=True` se calcula una firma SHA-256 de tipo, periodo, nivel, grado/sección, filas, encabezados, anchos y título. Si la firma coincide y el archivo sigue en disco, la misma petición devuelve el documento existente con `201` y no crea otro PDF; si los datos cambiaron, se genera una versión nueva. La comprobación usa `pg_advisory_xact_lock(hashtext(firma))` para evitar duplicados concurrentes. Las firmas viven en la tabla `documentos_firmas`, creada con `create_all()`. Con el flag en `False` (default) siempre se genera un PDF nuevo.
+- Duplicados: con `REUTILIZAR_DOCUMENTOS_IGUALES=True` (default) se calcula una firma SHA-256 de tipo, periodo, nivel, grado/sección, filas, encabezados, anchos y título. Si la firma coincide y el archivo sigue en disco, la misma petición devuelve el documento existente con `201` y no crea otro PDF; si los datos cambiaron, se genera una versión nueva. En PostgreSQL la comprobación usa `pg_advisory_xact_lock(hashtext(firma))` para evitar duplicados concurrentes (en SQLite se omite porque la función no existe). Las firmas viven en la tabla `documentos_firmas`, creada con `create_all()`. Con el flag en `False` siempre se genera un PDF nuevo.
 - La reutilización se audita como `DOCUMENTOS / REUTILIZAR` en la misma transacción y confirma para liberar el bloqueo. El nivel se valida **antes** de reutilizar y otra vez en la descarga, así que un operador no puede obtener un PDF de otro nivel pidiendo el `id` del documento reutilizado. La firma se calcula a partir de los datos armados para el listado: se evita el renderizado y el disco, pero no las consultas de construcción.
 - Las nóminas generales se ordenan por grado, sección y apellidos. Los representantes generales se ordenan por apellido del representante.
 - Título: `UNIDAD EDUCATIVA PRIVADA SANTA MARTA — Listado de estudiantes 2026-2027/1er Grado "U"`. En general por grado: `.../1er Grado general`. Metadatos: `ESCUELA • 1er Grado U • 2026-2027`.
@@ -947,7 +988,7 @@ La respuesta ya trae `Content-Disposition: attachment`; `ruta_relativa` es inter
 - PDF de `horarios`: tabla de 12 filas (periodo/curso/sección, `Hora | LUNES | ... | VIERNES` y los bloques `7:00-7:40`, `7:40-8:20`, `8:20-8:40` (RECESO), `8:40-9:20`, `9:20-10:00`, `10:10-10:10` (RECESO), `10:10-10:50`, `10:10-11:30`, `11:30-12:10`, `12:10-12:40`), seguida de `Docentes:` con `Materia: Docente` de esa sección. Las celdas libres muestran `/`.
 - PDF de `docentes`: columnas `Cédula | Docente | Asignaturas` en LICEO y `Cédula | Docente | Grado/Sección` en ESCUELA; una fila por docente activo del nivel. En LICEO se incluye el año de cada materia (`Matemática 1er Año`) y se deduplica por materia+año; en ESCUELA se listan los grados/secciones donde es titular (o `-` si no tiene).
 
-### 6.16 Auditorías (`/api/auditorias`)
+### 6.17 Auditorías (`/api/auditorias`)
 
 Acceso: **solo administrador**.
 
@@ -987,7 +1028,10 @@ python -m scripts.normalizar_textos_auditoria
 ### 7.2 Reportes
 
 - No tienen cuota mensual.
-- Se filtran por año, mes, categoría, gravedad y nivel.
+- Se filtran por año, mes, período lectivo, categoría, gravedad y nivel.
+- Conductuales: exigen `reglamento` + `articulo` (id del catálogo) + `defensa`; la gravedad debe coincidir con la del artículo.
+- Académicos: no llevan reglamento ni artículo, pero exigen `defensa` y `nivel_gravedad`.
+- Un solo artículo por reporte; sus número y texto se derivan del catálogo al responder y al generar el PDF.
 - Se conservan durante el año académico; su baja masiva queda a cargo del cierre de año.
 - No existe flujo de estados ni aprobación en el contrato actual.
 
@@ -1037,13 +1081,14 @@ python -m scripts.normalizar_textos_auditoria
 
 ### 7.8 Períodos lectivos
 
-- El período activo es compartido por listados, resumen y los DTOs de creación que no reciben un año explícito.
-- No se puede cerrar un período con `PATCH`; solo `POST /api/gestion/cerrar-anio`.
+- Cada año tiene un período por nivel, único en `(anio, nivel)`. Puede haber un período activo de Escuela y otro de Liceo simultáneamente.
+- El período activo por defecto en listados, resumen y DTOs se resuelve dentro del nivel del operador; el administrador puede elegir nivel con `?nivel=...`.
+- No se puede cerrar un período con `PATCH`; solo las dos rutas `POST /api/gestion/cerrar-anio/{escuela|liceo}`.
 - No se puede activar un período cerrado.
 
 ### 7.9 Listados y PDFs
 
-- Los PDF se generan para el período activo salvo que se envíe `periodo_lectivo`.
+- Los PDF se generan bajo demanda (nunca como efecto del cierre) para el período activo del nivel salvo que se envíe `periodo_lectivo`.
 - Las rutas de almacenamiento llevan el periodo como primera carpeta (`2026` → `2026-2027`).
 - Si el archivo destino ya existe, se conserva y se genera un nombre único con sufijo.
 - Los representantes sin nombre (placeholders de ESCUELA) se muestran como `-`, conservando su teléfono.
@@ -1108,7 +1153,11 @@ La semilla se ejecuta en cada arranque y es idempotente. No resucita registros d
 | 9 | 7 | Bloque 7 | ACADEMICO | 11:30 | 12:10 |
 | 10 | 8 | Bloque 8 | ACADEMICO | 12:10 | 12:40 |
 
-### 8.3 Datos de prueba locales (nóminas)
+### 8.3 Artículos de faltas (52)
+
+La semilla `ARTICULOS_BASE` inserta los artículos que falten: 25 LEVES y 27 GRAVES. `numero` es texto para soportar combinaciones (`36 y 37`, `71 y 75`) y la gravedad distingue las dos filas del 68. No hay tabla intermedia con reglamentos ni relación con `grados`.
+
+### 8.4 Datos de prueba locales (nóminas)
 
 `backend/scripts/nominas/` contiene el export original, organizado en `PDFs/` y `Excels/`, con los SQL y JSON en la raíz. Es una carpeta **ignorada por Git** porque incluye nombres y cédulas reales: no debe subirse al repositorio. Un clone nuevo no la trae; hay que copiarla manualmente desde el export local antes de cargar datos de prueba. Los scripts generadores (`excel.py`, `generar_sql.py`) reciben como `--carpeta` la ruta a `nominas/Excels`.
 
@@ -1160,12 +1209,13 @@ Usuarios creados por el cargador (todos con la clave de prueba `Prueba123*`, sob
 
 ## 9. Modelo de datos y orden de carga
 
-### 9.1 Tablas (15)
+### 9.1 Tablas (18, incluidas dos de control)
 
 | Tabla | Propósito |
 | --- | --- |
 | `usuarios` | Administrador, coordinadores y secretarias |
-| `periodos_lectivos` | Años lectivos, cuál está activo y cuál cerrado |
+| `periodos_lectivos` | Año y nivel de cada período, cuál está activo y cuál cerrado |
+| `articulos` | Catálogo de faltas con número, texto y gravedad |
 | `representantes` | Datos de contacto de los representantes |
 | `grados` | Catálogo fijo de 1 a 11 |
 | `asignaturas` | Asignaturas por grado de liceo |
@@ -1179,8 +1229,10 @@ Usuarios creados por el cargador (todos con la clave de prueba `Prueba123*`, sob
 | `reportes` | Incidencias disciplinarias/académicas |
 | `auditorias` | Bitácora de operaciones |
 | `documentos_generados` | PDFs de listados generados |
+| `documentos_firmas` | Control de reutilización de PDFs idénticos |
+| `tokens_revocados` | Control de revocación por `version_tokens` |
 
-Todas las tablas incluyen `fecha_creacion`, `fecha_actualizacion` y `fecha_eliminacion`. La excepción es `tokens_revocados`: hereda las tres columnas por convención, pero se limpia con `DELETE` físico porque es una tabla de control, no dato de negocio.
+Todas las tablas incluyen `fecha_creacion`, `fecha_actualizacion` y `fecha_eliminacion`. La excepción es `tokens_revocados`: hereda las tres columnas por convención, pero se limpia con `DELETE` físico porque es una tabla de control, no dato de negocio. `reportes.articulo` referencia `articulos.id` y es nulo en reportes académicos; `reportes.reglamento` también es opcional.
 
 ### 9.2 Orden recomendado para cargar datos
 
@@ -1196,7 +1248,7 @@ Por las claves foráneas, el orden seguro es:
 8. Horarios.
 9. Pases y reportes.
 
-Los PDF de listados se generan desde los endpoints o desde el cierre de año; no se cargan con este orden. Para datos de prueba reales, usar `scripts/cargar_datos_prueba.py` (§ 8.3), que respeta este orden jerárquico.
+Los artículos los crea la semilla en el arranque. Los PDF de listados se generan bajo demanda desde los endpoints (el cierre ya no los genera); no se cargan con este orden. Para datos de prueba reales, usar `scripts/cargar_datos_prueba.py` (§ 8.3), que respeta este orden jerárquico.
 
 ---
 
@@ -1213,9 +1265,9 @@ El contrato detallado, con bodies, filtros y reglas por entidad, está en
 ### 11.1 Entrega y mantenimiento (pendiente)
 
 - Revisión final del frontend contra `ENTREGA_FRONTEND.md`.
-- Purgar del historial de Git los archivos antiguos con cédulas (`backend/scripts/docentes.sql`, `backend/scripts/horarios_liceo_2026.json`): requiere autorización explícita porque reescribe commits.
+- Purgar del historial de Git `backend/scripts/docentes.sql` (confirmado). El histórico `backend/scripts/horarios_liceo_2026.json` no tiene cédulas, pero cualquier purga requiere autorización explícita porque reescribe commits de ambas ramas.
 - Push de `backend-dev` a `origin/backend-dev`: solo con autorización explícita.
-- Suite formal de `pytest` (hoy los smokes son temporales y se borran) y documentación de despliegue/empaquetado.
+- Documentación de despliegue/empaquetado. La suite de `pytest` ya está centralizada en `backend/tests/` (ver [§ 2.6](#26-pruebas-automatizadas)).
 
 ### 11.2 Limitaciones actuales
 
@@ -1226,7 +1278,8 @@ El contrato detallado, con bodies, filtros y reglas por entidad, está en
 - **No hay endpoint de restauración** de registros dados de baja.
 - **No hay Docker/compose** ni instalador `.exe` todavía.
 - La subida de archivos admite imágenes y PDF validados por firma binaria; no hay vista previa ni borrado físico de adjuntos.
-- El frontend aún no está conectado; este README describe solo el backend.
+- Las plantillas definitivas de PDF de pases y reportes están pendientes: hoy se usa el formato campo/detalle provisional. No requieren columnas nuevas en la BD.
+- El frontend debe adaptarse a los `403` de la matriz de permisos ya activa y a los contratos nuevos (catálogo de artículos, cierres por nivel, `nivel` en periodos).
 - La carpeta `backend/scripts/` contiene scripts auxiliares (`generar_sql.py`, `excel.py`, `sembrar_horarios.py`, `crear_admin.py`, `cargar_datos_prueba.py`, `normalizar_textos_auditoria.py`, `regenerar_horarios_pdf.py`) que no forman parte del contrato de la API. Los datos sensibles de nóminas están solo en `backend/scripts/nominas/`, ignorada por Git.
 
 ---

@@ -24,6 +24,7 @@ from app.core.paginacion import (
   paginar,
 )
 from app.models.db import (
+  Articulos,
   Asignaturas,
   AsignaturasDocentes,
   Docentes,
@@ -38,7 +39,7 @@ from app.models.enums import (
   ModuloAuditoria,
   NivelEducativo,
   NivelGravedad,
-  RolesUsuario,
+  Reglamentos,
 )
 from app.models.schemas import (
   ActualizarReporte,
@@ -51,7 +52,7 @@ from app.utils.nombres import nombre_completo
 from app.utils.pdf import construir_pdf_registro
 from app.utils.periodos import periodo_lectivo_efectivo
 from app.utils.security import (
-  requerir_roles,
+  requerir_reportes,
   resolver_nivel,
   validar_acceso_nivel,
 )
@@ -67,11 +68,41 @@ from app.utils.storage import (
 )
 
 router = APIRouter(prefix="/reportes", tags=["Reportes"])
-requerir_personal = requerir_roles(
-  RolesUsuario.administrador,
-  RolesUsuario.coordinador,
-  RolesUsuario.secretaria,
-)
+
+
+def _validar_articulo(
+  session: Session,
+  categoria: CategoriaReportes,
+  id_articulo: int | None,
+  reglamento: Reglamentos | None,
+  gravedad: NivelGravedad,
+) -> Articulos | None:
+  """Aplica las reglas de artículo/reglamento según la categoría."""
+  if categoria == CategoriaReportes.academico:
+    if id_articulo is not None or reglamento is not None:
+      raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Los reportes académicos no llevan reglamento ni artículo",
+      )
+    return None
+
+  if reglamento is None or id_articulo is None:
+    raise HTTPException(
+      status_code=status.HTTP_400_BAD_REQUEST,
+      detail="Los reportes conductuales exigen reglamento y artículo",
+    )
+
+  articulo = session.get(Articulos, id_articulo)
+  if not articulo or articulo.fecha_eliminacion is not None:
+    raise HTTPException(
+      status_code=status.HTTP_404_NOT_FOUND, detail="Artículo no encontrado"
+    )
+  if articulo.gravedad != gravedad:
+    raise HTTPException(
+      status_code=status.HTTP_400_BAD_REQUEST,
+      detail="La gravedad no coincide con la del artículo seleccionado",
+    )
+  return articulo
 
 
 def _obtener_reporte_activo(session: Session, reporte_id: int) -> Reportes:
@@ -168,6 +199,8 @@ def _reporte_dto(reporte: Reportes) -> PeticionReporte:
     id_asignatura=reporte.id_asignatura,
     articulo=reporte.articulo,
     reglamento=reporte.reglamento,
+    articulo_numero=reporte.articulo_rel.numero if reporte.articulo_rel else None,
+    articulo_texto=reporte.articulo_rel.texto if reporte.articulo_rel else None,
     incidencia=reporte.incidencia,
     defensa=reporte.defensa,
     nivel_gravedad=reporte.nivel_gravedad,
@@ -203,7 +236,7 @@ def listar_reportes(
   nivel: NivelEducativo | None = None,
   paginacion: Paginacion = Depends(),
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ):
   """Devuelve una página de reportes activos."""
   consulta = filtro_activos(select(Reportes), Reportes)
@@ -212,7 +245,7 @@ def listar_reportes(
   consulta = consulta.join(Grados, Secciones.id_grado == Grados.id)
 
   nivel = resolver_nivel(usuario_actual, nivel)
-  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo)
+  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo, nivel)
   if nivel is not None:
     consulta = consulta.where(Grados.nivel == nivel)
   if id_estudiante is not None:
@@ -240,6 +273,7 @@ def listar_reportes(
     selectinload(Reportes.usuario),
     selectinload(Reportes.docente),
     selectinload(Reportes.asignatura),
+    selectinload(Reportes.articulo_rel),
   )
 
   items, total = paginar(session, consulta, paginacion)
@@ -253,7 +287,7 @@ def listar_reportes(
 def obtener_reporte(
   reporte_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ):
   """Devuelve un reporte activo por su identificador."""
   reporte = _obtener_reporte_activo(session, reporte_id)
@@ -274,7 +308,7 @@ def obtener_reporte(
 def exportar_reporte_pdf(
   reporte_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ):
   """Genera un PDF básico del reporte; el diseño definitivo se ajustará después."""
   reporte = _obtener_reporte_activo(session, reporte_id)
@@ -294,8 +328,15 @@ def exportar_reporte_pdf(
       ("Período lectivo", dto.periodo_lectivo),
       ("Categoría", dto.categoria),
       ("Gravedad", dto.nivel_gravedad),
-      ("Reglamento", dto.reglamento),
-      ("Artículo", dto.articulo),
+      ("Reglamento", dto.reglamento.value if dto.reglamento else "—"),
+      (
+        "Artículo",
+        (
+          f"{dto.articulo_numero} — {dto.articulo_texto}"
+          if dto.articulo_numero
+          else "—"
+        ),
+      ),
       ("Docente", dto.docente),
       ("Asignatura", dto.asignatura),
       ("Incidencia", dto.incidencia),
@@ -328,13 +369,20 @@ def exportar_reporte_pdf(
 def registrar_reporte(
   reporte_in: CrearReporte,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ):
   """Registra un reporte disciplinario."""
   estudiante = _obtener_estudiante_activo(session, reporte_in.id_estudiante)
   validar_acceso_nivel(usuario_actual, _nivel_estudiante(estudiante))
   _validar_docente_asignatura(
     session, estudiante, reporte_in.id_docente, reporte_in.id_asignatura
+  )
+  _validar_articulo(
+    session,
+    reporte_in.categoria,
+    reporte_in.articulo,
+    reporte_in.reglamento,
+    reporte_in.nivel_gravedad,
   )
 
   nuevo_reporte = Reportes(
@@ -374,7 +422,7 @@ def actualizar_reporte(
   reporte_id: int,
   reporte_in: ActualizarReporte,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ):
   """Actualiza un reporte activo."""
   reporte_db = _obtener_reporte_activo(session, reporte_id)
@@ -385,15 +433,29 @@ def actualizar_reporte(
   datos_actualizar = {
     campo: valor
     for campo, valor in datos_actualizar.items()
-    if valor is not None or campo in {"id_docente", "id_asignatura"}
+    if valor is not None
+    or campo in {"id_docente", "id_asignatura", "articulo", "reglamento"}
   }
 
   if not datos_actualizar:
     return _reporte_dto(reporte_db)
 
+  # Pasar a académico limpia reglamento y artículo sin exigir que el
+  # frontend los reenvíe explícitamente como nulos.
+  if datos_actualizar.get("categoria") == CategoriaReportes.academico:
+    datos_actualizar["articulo"] = None
+    datos_actualizar["reglamento"] = None
+
   id_docente = datos_actualizar.get("id_docente", reporte_db.id_docente)
   id_asignatura = datos_actualizar.get("id_asignatura", reporte_db.id_asignatura)
   _validar_docente_asignatura(session, estudiante, id_docente, id_asignatura)
+  _validar_articulo(
+    session,
+    datos_actualizar.get("categoria", reporte_db.categoria),
+    datos_actualizar.get("articulo", reporte_db.articulo),
+    datos_actualizar.get("reglamento", reporte_db.reglamento),
+    datos_actualizar.get("nivel_gravedad", reporte_db.nivel_gravedad),
+  )
 
   for campo, valor in datos_actualizar.items():
     setattr(reporte_db, campo, valor)
@@ -419,7 +481,7 @@ def actualizar_reporte(
 def eliminar_reporte(
   reporte_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ) -> None:
   """Marca un reporte como eliminado."""
   reporte_db = _obtener_reporte_activo(session, reporte_id)
@@ -454,7 +516,7 @@ def subir_reporte_archivo(
   reporte_id: int,
   archivo: UploadFile = File(...),
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ):
   """Guarda el archivo adjunto de un reporte."""
   reporte = _obtener_reporte_activo(session, reporte_id)
@@ -507,7 +569,7 @@ def descargar_reporte_archivo(
   reporte_id: int,
   inline: bool = Query(default=False),
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ):
   """Devuelve el archivo adjunto de un reporte."""
   reporte = _obtener_reporte_activo(session, reporte_id)
@@ -540,7 +602,7 @@ def descargar_reporte_archivo(
 def quitar_reporte_archivo(
   reporte_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_personal),
+  usuario_actual: Usuarios = Depends(requerir_reportes),
 ) -> None:
   """Elimina el archivo adjunto de un reporte."""
   reporte = _obtener_reporte_activo(session, reporte_id)

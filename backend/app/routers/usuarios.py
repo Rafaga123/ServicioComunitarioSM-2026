@@ -12,6 +12,7 @@ from app.core.paginacion import (
 )
 from app.models.db import Usuarios
 from app.models.enums import (
+  EspecialidadCoordinador,
   ModuloAuditoria,
   NivelEducativo,
   RolesAsignables,
@@ -52,6 +53,9 @@ def _obtener_usuario_activo(session: Session, usuario_id: int) -> Usuarios:
 def _validar_combinacion_rol_nivel(
   rol: RolesAsignables | RolesUsuario | None,
   nivel: NivelEducativo | None,
+  especialidad: EspecialidadCoordinador | None = None,
+  *,
+  exigir_especialidad: bool = True,
 ) -> None:
   if rol is None:
     return
@@ -60,6 +64,22 @@ def _validar_combinacion_rol_nivel(
     raise HTTPException(
       status_code=status.HTTP_400_BAD_REQUEST,
       detail="Los roles de coordinador y secretaria requieren un nivel educativo",
+    )
+
+  if (
+    rol == RolesUsuario.coordinador
+    and especialidad is None
+    and exigir_especialidad
+  ):
+    raise HTTPException(
+      status_code=status.HTTP_400_BAD_REQUEST,
+      detail="El coordinador requiere una especialidad",
+    )
+
+  if rol == RolesUsuario.secretaria and especialidad is not None:
+    raise HTTPException(
+      status_code=status.HTTP_400_BAD_REQUEST,
+      detail="La secretaría no lleva especialidad",
     )
 
 
@@ -92,7 +112,9 @@ def registrar_usuario(
   usuario_actual: Usuarios = Depends(requerir_admin),
 ):
   """Registra una cuenta de usuario."""
-  _validar_combinacion_rol_nivel(usuario_in.rol, usuario_in.nivel)
+  _validar_combinacion_rol_nivel(
+    usuario_in.rol, usuario_in.nivel, usuario_in.especialidad
+  )
 
   # El nombre solo es único entre cuentas activas: una baja lógica libera el
   # nombre para poder dar de alta de nuevo al mismo usuario.
@@ -112,6 +134,7 @@ def registrar_usuario(
     clave=obtener_hash_clave(usuario_in.clave),
     rol=RolesUsuario(usuario_in.rol.value),
     nivel=usuario_in.nivel,
+    especialidad=usuario_in.especialidad,
   )
 
   session.add(nuevo_usuario)
@@ -196,9 +219,37 @@ def actualizar_usuario(
   # Se procesa aparte: un reset explícito también sube `version_tokens`.
   clave_nueva = datos_actualizar.pop("clave", None)
 
+  rol_final = datos_actualizar.get("rol", usuario_db.rol)
+  nivel_final = datos_actualizar.get("nivel", usuario_db.nivel)
+
+  # Al convertir una cuenta en secretaría se limpia el área. Si se intenta
+  # asignar una especialidad a una secretaría, se rechaza explícitamente.
+  if rol_final == RolesUsuario.secretaria:
+    if "especialidad" in datos_actualizar:
+      raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="La secretaría no lleva especialidad",
+      )
+    especialidad_final = None
+    datos_actualizar["especialidad"] = None
+  else:
+    especialidad_final = datos_actualizar.get(
+      "especialidad", usuario_db.especialidad
+    )
+
+  # Los coordinadores creados antes de esta migración pueden no tener área.
+  # Se les permite editar otros datos, pero cualquier cambio de rol o de área
+  # exige definirla.
+  exigir_especialidad = (
+    "rol" in datos_actualizar
+    or "especialidad" in datos_actualizar
+    or usuario_db.rol != RolesUsuario.coordinador
+  )
   _validar_combinacion_rol_nivel(
-    datos_actualizar.get("rol", usuario_db.rol),
-    datos_actualizar.get("nivel", usuario_db.nivel),
+    rol_final,
+    nivel_final,
+    especialidad_final,
+    exigir_especialidad=exigir_especialidad,
   )
 
   if "rol" in datos_actualizar:
@@ -230,10 +281,12 @@ def actualizar_usuario(
   if clave_nueva is not None:
     cambios["clave"] = obtener_hash_clave(clave_nueva)
 
-  # Clave, rol y nivel afectan a la autenticación: sube la versión y revoca
-  # TODAS las sesiones abiertas del usuario. El nombre solo cambia la etiqueta
-  # visible y no cierra sesiones.
-  if any(campo in cambios for campo in ("clave", "rol", "nivel")):
+  # Clave, rol, nivel y especialidad afectan a la autenticación: sube la
+  # versión y revoca TODAS las sesiones abiertas del usuario. El nombre solo
+  # cambia la etiqueta visible y no cierra sesiones.
+  if any(
+    campo in cambios for campo in ("clave", "rol", "nivel", "especialidad")
+  ):
     cambios["version_tokens"] = usuario_db.version_tokens + 1
 
   if not cambios:
@@ -252,7 +305,9 @@ def actualizar_usuario(
   if clave_nueva is not None:
     descripcion += " Se restableció su clave y se cerraron sus sesiones."
   elif "version_tokens" in cambios:
-    descripcion += " Se cerraron sus sesiones por el cambio de rol o nivel."
+    descripcion += (
+      " Se cerraron sus sesiones por el cambio de rol, nivel o especialidad."
+    )
 
   registrar_auditoria(
     session,
@@ -317,6 +372,7 @@ def transferir_admin(
 
   nuevo_admin.rol = RolesUsuario.administrador
   nuevo_admin.nivel = None
+  nuevo_admin.especialidad = None
 
   # Cambió el privilegio: nadie debe seguir operando con el token que
   # decía el rol anterior. Aplica al entrante y al saliente.

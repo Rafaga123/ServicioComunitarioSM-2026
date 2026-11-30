@@ -41,7 +41,7 @@ from app.utils.fechas import ahora_caracas
 from app.utils.pdf import construir_pdf, construir_pdf_horarios
 from app.utils.periodos import etiqueta_periodo, periodo_lectivo_efectivo
 from app.utils.security import (
-  obtener_usuario_actual,
+  requerir_lectura_gestion,
   requerir_roles,
   resolver_nivel,
   validar_acceso_nivel,
@@ -60,14 +60,17 @@ requerir_admin = requerir_roles(RolesUsuario.administrador)
 
 
 def _validar_periodo_lectivo(
-  session: Session, periodo_lectivo: int
+  session: Session,
+  periodo_lectivo: int,
+  nivel: NivelEducativo | None = None,
 ) -> PeriodosLectivos:
-  periodo = session.exec(
-    select(PeriodosLectivos).where(
-      PeriodosLectivos.anio == periodo_lectivo,
-      PeriodosLectivos.fecha_eliminacion.is_(None),
-    )
-  ).first()
+  consulta = select(PeriodosLectivos).where(
+    PeriodosLectivos.anio == periodo_lectivo,
+    PeriodosLectivos.fecha_eliminacion.is_(None),
+  )
+  if nivel is not None:
+    consulta = consulta.where(PeriodosLectivos.nivel == nivel)
+  periodo = session.exec(consulta).first()
   if not periodo:
     raise HTTPException(404, "Periodo lectivo no encontrado")
   return periodo
@@ -125,11 +128,11 @@ def _resolver_filtros(
     nivel = nivel or grado.nivel
 
   if periodo is None:
-    periodo = periodo_lectivo_efectivo(session, None)
+    periodo = periodo_lectivo_efectivo(session, None, nivel)
   if periodo is None:
     raise HTTPException(400, "Indica periodo_lectivo")
 
-  periodo_obj = _validar_periodo_lectivo(session, periodo)
+  periodo_obj = _validar_periodo_lectivo(session, periodo, nivel)
   if nivel is None:
     raise HTTPException(400, "Necesita indicar nivel para listados generales")
 
@@ -167,7 +170,7 @@ def generar_listado(
   tipo: TipoDocumento,
   peticion: SolicitudListado,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Genera y guarda un PDF por sección, por grado o general por nivel."""
   periodo, nivel, seccion, grado = _resolver_filtros(session, usuario_actual, peticion)
@@ -267,14 +270,14 @@ def listar_documentos(
   id_seccion: int | None = None,
   paginacion: Paginacion = Depends(),
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Devuelve una página de documentos generados."""
   consulta = select(DocumentosGenerados).where(
     DocumentosGenerados.fecha_eliminacion.is_(None)
   )
   nivel = resolver_nivel(usuario_actual, nivel)
-  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo)
+  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo, nivel)
   if tipo is not None:
     consulta = consulta.where(DocumentosGenerados.tipo == tipo)
   if periodo_lectivo is not None:
@@ -295,7 +298,7 @@ def listar_documentos(
 def descargar_documento(
   documento_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Devuelve el archivo PDF de un documento generado."""
   documento = session.get(DocumentosGenerados, documento_id)

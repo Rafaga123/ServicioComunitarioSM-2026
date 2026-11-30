@@ -5,8 +5,11 @@ propias de PostgreSQL se aplican solo en ese dialecto para que las verificacione
 con SQLite sigan funcionando.
 """
 
+from sqlalchemy import Enum as SqlEnum
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
+
+from app.models.enums import EspecialidadCoordinador, NivelEducativo
 
 # Índices de apoyo (principalmente claves foráneas) que `create_all()` no crea.
 # Los nombres son estables para que `IF NOT EXISTS` baste en arranques repetidos.
@@ -33,6 +36,8 @@ DDL_INDICES = (
   "CREATE INDEX IF NOT EXISTS ix_horarios_id_bloque ON horarios (id_bloque)",
   "CREATE INDEX IF NOT EXISTS ix_horarios_id_asignatura ON horarios (id_asignatura)",
   "CREATE INDEX IF NOT EXISTS ix_horarios_id_docente ON horarios (id_docente)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS uq_periodos_anio_nivel "
+  "ON periodos_lectivos (anio, nivel)",
   "CREATE INDEX IF NOT EXISTS ix_auditorias_usuario_id ON auditorias (usuario_id)",
   "CREATE INDEX IF NOT EXISTS ix_documentos_generados_id_grado "
   "ON documentos_generados (id_grado)",
@@ -83,6 +88,75 @@ def _agregar_columna(
     conn.execute(text(ddl))
 
 
+def _quitar_not_null(engine: Engine, tabla: str, columna: str) -> None:
+  """Hace opcional una columna que antes era obligatoria.
+
+  SQLite solo se usa con esquemas nuevos en las pruebas, donde el modelo ya
+  declara la columna como opcional; no hace falta reconstruir la tabla.
+  """
+  if not _es_postgres(engine):
+    return
+
+  with engine.begin() as conn:
+    conn.execute(text(f"ALTER TABLE {tabla} ALTER COLUMN {columna} DROP NOT NULL"))
+
+
+def _crear_foreign_key(
+  engine: Engine, tabla: str, columna: str, tabla_destino: str
+) -> None:
+  """Agrega una FK si la tabla todavía no tiene una sobre esa columna."""
+  if not _es_postgres(engine):
+    return
+
+  ya_existe = any(
+    llave["constrained_columns"] == [columna]
+    for llave in inspect(engine).get_foreign_keys(tabla)
+  )
+  if ya_existe:
+    return
+
+  nombre = f"fk_{tabla}_{columna}_{tabla_destino}"
+  with engine.begin() as conn:
+    conn.execute(
+      text(
+        f"ALTER TABLE {tabla} ADD CONSTRAINT {nombre} "
+        f"FOREIGN KEY ({columna}) REFERENCES {tabla_destino}(id)"
+      )
+    )
+
+
+def _quitar_default(engine: Engine, tabla: str, columna: str) -> None:
+  """Quita el default temporal usado al migrar filas existentes."""
+  if not _es_postgres(engine):
+    return
+
+  with engine.begin() as conn:
+    conn.execute(text(f"ALTER TABLE {tabla} ALTER COLUMN {columna} DROP DEFAULT"))
+
+
+def _crear_tipo_nivel(engine: Engine) -> None:
+  """Crea el enum de nivel con las etiquetas que usa SQLAlchemy."""
+  if not _es_postgres(engine):
+    return
+
+  SqlEnum(NivelEducativo, name="niveleducativo").create(engine, checkfirst=True)
+
+
+def _crear_tipo_especialidad(engine: Engine) -> None:
+  """Crea el enum de especialidad con las etiquetas que usa SQLAlchemy.
+
+  SQLAlchemy persiste los nombres de los miembros (`academico`, `conductual`),
+  no sus valores (`ACADEMICO`, `CONDUCTUAL`). Se delega en su propio tipo para
+  no duplicar esa convención a mano.
+  """
+  if not _es_postgres(engine):
+    return
+
+  SqlEnum(EspecialidadCoordinador, name="especialidadcoordinador").create(
+    engine, checkfirst=True
+  )
+
+
 def aplicar_migraciones(engine: Engine) -> None:
   """Aplica los `ALTER`/`CREATE INDEX` acumulados de forma idempotente."""
   _agregar_columna(
@@ -94,9 +168,36 @@ def aplicar_migraciones(engine: Engine) -> None:
     "ALTER TABLE usuarios ADD COLUMN version_tokens INTEGER NOT NULL DEFAULT 0",
   )
 
+  _crear_tipo_nivel(engine)
+  _agregar_columna(
+    engine,
+    "periodos_lectivos",
+    "nivel",
+    "ALTER TABLE periodos_lectivos "
+    "ADD COLUMN IF NOT EXISTS nivel niveleducativo NOT NULL DEFAULT 'escuela'",
+    "ALTER TABLE periodos_lectivos "
+    "ADD COLUMN nivel VARCHAR(10) NOT NULL DEFAULT 'escuela'",
+  )
+  _quitar_default(engine, "periodos_lectivos", "nivel")
+
+  _crear_tipo_especialidad(engine)
+  _agregar_columna(
+    engine,
+    "usuarios",
+    "especialidad",
+    "ALTER TABLE usuarios "
+    "ADD COLUMN IF NOT EXISTS especialidad especialidadcoordinador",
+    "ALTER TABLE usuarios ADD COLUMN especialidad VARCHAR(10)",
+  )
+
   if _es_postgres(engine):
     with engine.begin() as conn:
       conn.execute(text("ALTER TYPE tipodocumento ADD VALUE IF NOT EXISTS 'docentes'"))
+
+  # Los reportes académicos no llevan artículo ni reglamento.
+  _quitar_not_null(engine, "reportes", "articulo")
+  _quitar_not_null(engine, "reportes", "reglamento")
+  _crear_foreign_key(engine, "reportes", "articulo", "articulos")
 
   _agregar_columna(
     engine,

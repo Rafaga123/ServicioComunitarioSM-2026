@@ -24,12 +24,7 @@ from app.models.db import (
   Secciones,
   Usuarios,
 )
-from app.models.enums import (
-  ModuloAuditoria,
-  NivelEducativo,
-  RolesUsuario,
-  TipoBloqueHorario,
-)
+from app.models.enums import ModuloAuditoria, NivelEducativo, TipoBloqueHorario
 from app.models.schemas import (
   ActualizarHorario,
   CrearHorario,
@@ -41,15 +36,15 @@ from app.utils.auditoria import registrar_auditoria
 from app.utils.nombres import nombre_completo
 from app.utils.periodos import periodo_lectivo_efectivo
 from app.utils.security import (
-  obtener_usuario_actual,
-  requerir_roles,
+  requerir_academico,
+  requerir_lectura_apoyo,
+  requerir_lectura_gestion,
   resolver_nivel,
   validar_acceso_nivel,
 )
 from app.utils.soft_delete import marcar_eliminado
 
 router = APIRouter(prefix="/horarios", tags=["Horarios"])
-requerir_admin = requerir_roles(RolesUsuario.administrador)
 
 
 def _obtener_activo(session: Session, modelo, registro_id: int, mensaje: str):
@@ -275,7 +270,7 @@ def listar_horarios(
   nivel: NivelEducativo | None = None,
   paginacion: Paginacion = Depends(),
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_gestion),
 ):
   """Devuelve una página de horarios activos."""
   consulta = filtro_activos(select(Horarios), Horarios)
@@ -284,7 +279,7 @@ def listar_horarios(
   consulta = consulta.join(BloquesHorarios, Horarios.id_bloque == BloquesHorarios.id)
 
   nivel = resolver_nivel(usuario_actual, nivel)
-  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo)
+  periodo_lectivo = periodo_lectivo_efectivo(session, periodo_lectivo, nivel)
   if nivel is not None:
     consulta = consulta.where(Grados.nivel == nivel)
   if id_seccion is not None:
@@ -315,7 +310,7 @@ def listar_horarios(
 def obtener_horario(
   horario_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_apoyo),
 ):
   """Devuelve un horario activo por su identificador."""
   horario = _obtener_activo(session, Horarios, horario_id, "Horario no encontrado")
@@ -332,7 +327,7 @@ def obtener_horario(
 def registrar_horario(
   horario_in: CrearHorario,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Registra un horario sin colisiones de sección ni docente."""
   _validar_periodo(session, horario_in.periodo_lectivo)
@@ -345,6 +340,8 @@ def registrar_horario(
     horario_in.periodo_lectivo,
     horario_in.dia_semana,
   )
+  validar_acceso_nivel(usuario_actual, seccion.grado.nivel)
+  validar_acceso_nivel(usuario_actual, docente.nivel)
 
   nuevo_horario = Horarios(
     id_seccion=horario_in.id_seccion,
@@ -381,7 +378,7 @@ def actualizar_horario(
   horario_id: int,
   horario_in: ActualizarHorario,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Actualiza un horario activo."""
   horario_db = _obtener_activo(session, Horarios, horario_id, "Horario no encontrado")
@@ -412,6 +409,8 @@ def actualizar_horario(
     valores_finales["dia_semana"],
     excluir_id=horario_id,
   )
+  validar_acceso_nivel(usuario_actual, seccion.grado.nivel)
+  validar_acceso_nivel(usuario_actual, docente.nivel)
 
   for campo, valor in valores_finales.items():
     setattr(horario_db, campo, valor)
@@ -442,10 +441,11 @@ def actualizar_horario(
 def eliminar_horario(
   horario_id: int,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(requerir_admin),
+  usuario_actual: Usuarios = Depends(requerir_academico),
 ) -> None:
   """Marca un horario como eliminado."""
   horario_db = _obtener_activo(session, Horarios, horario_id, "Horario no encontrado")
+  validar_acceso_nivel(usuario_actual, horario_db.seccion.grado.nivel)
 
   marcar_eliminado(session, horario_db)
   session.flush()
@@ -471,7 +471,7 @@ def consultar_horario_estudiante(
   id_bloque: int | None = None,
   hora: time | None = None,
   session: Session = Depends(get_session),
-  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+  usuario_actual: Usuarios = Depends(requerir_lectura_apoyo),
 ):
   """Devuelve el horario de la sección de un estudiante."""
   estudiante = _obtener_activo(
