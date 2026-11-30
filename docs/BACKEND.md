@@ -98,7 +98,7 @@ Copy-Item .env.example .env
 | `LIMITE_LOGIN_IP` | No | Intentos totales permitidos por IP en la ventana (incluye logins correctos). Por defecto `20` |
 | `LIMITE_LOGIN_VENTANA_SEGUNDOS` | No | Tamaño de la ventana deslizante. Por defecto `60` |
 | `TOKENS_REVOCADOS_RETENCION_HORAS` | No | Horas que se conserva un `jti` revocado después de su `exp`. Por defecto `24` |
-| `REUTILIZAR_DOCUMENTOS_IGUALES` | No | `True` reutiliza un PDF si los datos del listado no cambiaron. Por defecto `False` |
+| `REUTILIZAR_DOCUMENTOS_IGUALES` | No | `True` reutiliza un PDF si los datos del listado no cambiaron. Por defecto `True`; poner `False` para generar siempre uno nuevo |
 
 Genera una `SECRET_KEY` segura con:
 
@@ -154,6 +154,29 @@ python -m scripts.crear_admin --usuario admin
 
 El script pide la clave dos veces y exige mínimo 8 caracteres. Se niega a crear otro administrador si ya existe uno activo. La transferencia del rol se hace desde `POST /api/usuarios/{usuario_id}/transferir-admin`.
 
+### 2.6 Pruebas automatizadas
+
+Las pruebas viven en `backend/tests/` y no dependen de archivos temporales externos. Instala la dependencia de desarrollo una sola vez:
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+Suite local (SQLite en memoria, sin tocar la base configurada en `.env`):
+
+```bash
+python -m pytest -q
+```
+
+Incluye matriz de permisos, catálogo y reglas de reportes, periodos y cierres por nivel, y reutilización de PDFs. Para ejecutar también el smoke de PostgreSQL, usa una **base desechable** cuyo nombre contenga `test`:
+
+```bash
+TEST_DATABASE_URL=postgresql+psycopg://usuario:clave@127.0.0.1:5432/servicio_test \
+  python -m pytest -m integration -q
+```
+
+Sin `TEST_DATABASE_URL`, esos 3 tests se omiten y el resto corre igual. Cada prueba crea su propio esquema y datos mínimos; no se usa `scripts/cargar_datos_prueba.py`.
+
 ---
 
 ## 3. Estructura del proyecto
@@ -191,8 +214,11 @@ ServicioComunitarioSM-2026/
 │   │   ├── regenerar_horarios_pdf.py       # Reemplaza los PDF de horarios
 │   │   ├── excel.py / generar_sql.py / sembrar_horarios.py  # Generadores
 │   │   └── nominas/               # Export original (ignorado por Git)
+│   ├── tests/                     # Suite centralizada (pytest)
 │   ├── .env.example
-│   └── requirements.txt
+│   ├── requirements.txt
+│   ├── requirements-dev.txt       # pytest
+│   └── pyproject.toml             # Configuración de pytest
 ├── docs/
 │   ├── BACKEND.md                 # Este documento
 │   ├── FRONTEND.md                # Guía corta de conexión y refresco
@@ -954,7 +980,7 @@ La respuesta ya trae `Content-Disposition: attachment`; `ruta_relativa` es inter
 - En `/api/listados/documentos`, el operador solo puede consultar su nivel; si fuerza otro `?nivel=`, recibe `403`. El administrador puede filtrar por cualquiera o ver ambos.
 - Los PDF usan hoja carta, margen izquierdo de 4 cm y 3 cm en los demás lados.
 - La ruta incluye el periodo lectivo: `2026-2027/listados/nominas/ESCUELA/1er_grado/U/nomina_2026-2027_1er_grado_U.pdf`. Los generales usan `generales/`: `2026-2027/listados/nominas/ESCUELA/generales/nomina_2026-2027_ESCUELA_general.pdf` o `.../nomina_2026-2027_1er_grado.pdf`. Si el nombre ya existe, se agrega `_v2`, `_v3`, ….
-- Duplicados: con `REUTILIZAR_DOCUMENTOS_IGUALES=True` se calcula una firma SHA-256 de tipo, periodo, nivel, grado/sección, filas, encabezados, anchos y título. Si la firma coincide y el archivo sigue en disco, la misma petición devuelve el documento existente con `201` y no crea otro PDF; si los datos cambiaron, se genera una versión nueva. La comprobación usa `pg_advisory_xact_lock(hashtext(firma))` para evitar duplicados concurrentes. Las firmas viven en la tabla `documentos_firmas`, creada con `create_all()`. Con el flag en `False` (default) siempre se genera un PDF nuevo.
+- Duplicados: con `REUTILIZAR_DOCUMENTOS_IGUALES=True` (default) se calcula una firma SHA-256 de tipo, periodo, nivel, grado/sección, filas, encabezados, anchos y título. Si la firma coincide y el archivo sigue en disco, la misma petición devuelve el documento existente con `201` y no crea otro PDF; si los datos cambiaron, se genera una versión nueva. En PostgreSQL la comprobación usa `pg_advisory_xact_lock(hashtext(firma))` para evitar duplicados concurrentes (en SQLite se omite porque la función no existe). Las firmas viven en la tabla `documentos_firmas`, creada con `create_all()`. Con el flag en `False` siempre se genera un PDF nuevo.
 - La reutilización se audita como `DOCUMENTOS / REUTILIZAR` en la misma transacción y confirma para liberar el bloqueo. El nivel se valida **antes** de reutilizar y otra vez en la descarga, así que un operador no puede obtener un PDF de otro nivel pidiendo el `id` del documento reutilizado. La firma se calcula a partir de los datos armados para el listado: se evita el renderizado y el disco, pero no las consultas de construcción.
 - Las nóminas generales se ordenan por grado, sección y apellidos. Los representantes generales se ordenan por apellido del representante.
 - Título: `UNIDAD EDUCATIVA PRIVADA SANTA MARTA — Listado de estudiantes 2026-2027/1er Grado "U"`. En general por grado: `.../1er Grado general`. Metadatos: `ESCUELA • 1er Grado U • 2026-2027`.
@@ -1239,9 +1265,9 @@ El contrato detallado, con bodies, filtros y reglas por entidad, está en
 ### 11.1 Entrega y mantenimiento (pendiente)
 
 - Revisión final del frontend contra `ENTREGA_FRONTEND.md`.
-- Purgar del historial de Git los archivos antiguos con cédulas (`backend/scripts/docentes.sql`, `backend/scripts/horarios_liceo_2026.json`): requiere autorización explícita porque reescribe commits.
+- Purgar del historial de Git `backend/scripts/docentes.sql` (confirmado). El histórico `backend/scripts/horarios_liceo_2026.json` no tiene cédulas, pero cualquier purga requiere autorización explícita porque reescribe commits de ambas ramas.
 - Push de `backend-dev` a `origin/backend-dev`: solo con autorización explícita.
-- Suite formal de `pytest` (hoy los smokes son temporales y se borran) y documentación de despliegue/empaquetado.
+- Documentación de despliegue/empaquetado. La suite de `pytest` ya está centralizada en `backend/tests/` (ver [§ 2.6](#26-pruebas-automatizadas)).
 
 ### 11.2 Limitaciones actuales
 

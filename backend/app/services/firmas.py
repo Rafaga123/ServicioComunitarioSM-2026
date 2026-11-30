@@ -1,10 +1,11 @@
 """Firma canónica y reutilización segura de PDFs de listados.
 
 La firma identifica los datos que producen el listado, no los bytes del PDF.
-Antes de generar se toma `pg_advisory_xact_lock(hashtext(firma))`, que se
-mantiene hasta el commit, para que dos peticiones concurrentes no creen dos
-PDFs con el mismo contenido. La política se activa con
-`REUTILIZAR_DOCUMENTOS_IGUALES=True`; por defecto queda desactivada.
+En PostgreSQL se toma `pg_advisory_xact_lock(hashtext(firma))`, que se mantiene
+hasta el commit, para que dos peticiones concurrentes no creen dos PDFs con el
+mismo contenido. SQLite no tiene esa función y solo se usa en pruebas, así que
+ahí se omite el bloqueo. La política se activa con
+`REUTILIZAR_DOCUMENTOS_IGUALES=True` (default) y se desactiva con `False`.
 """
 
 import hashlib
@@ -62,6 +63,16 @@ def firma_si_activa(
   return firma_documento(tipo, periodo, nivel, documento)
 
 
+def _bloquear_firma(session: Session, firma: str) -> None:
+  """Serializa la firma en PostgreSQL; en SQLite no existe esa función."""
+  if session.get_bind().dialect.name != "postgresql":
+    return
+  session.execute(
+    text("SELECT pg_advisory_xact_lock(hashtext(:firma))"),
+    {"firma": firma},
+  )
+
+
 def documento_reutilizable(
   session: Session, firma: str
 ) -> DocumentosGenerados | None:
@@ -70,10 +81,7 @@ def documento_reutilizable(
   El bloqueo se libera al confirmar o cerrar la transacción. Un documento se
   considera reutilizable solo si sigue activo y su archivo existe en disco.
   """
-  session.execute(
-    text("SELECT pg_advisory_xact_lock(hashtext(:firma))"),
-    {"firma": firma},
-  )
+  _bloquear_firma(session, firma)
   registro_firma = session.exec(
     select(DocumentosFirmas).where(
       DocumentosFirmas.firma == firma,
