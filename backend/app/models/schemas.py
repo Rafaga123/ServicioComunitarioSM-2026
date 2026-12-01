@@ -603,9 +603,12 @@ class SolicitudCierreAnio(SQLModel):
   """Parámetros solicitados para ejecutar el cierre de un nivel.
 
   Si no se envía `periodo_siguiente`, el backend usa `periodo_actual + 1`.
+  Los `estudiantes_retenidos` son IDs de estudiantes activos del nivel y
+  período que repiten el mismo grado en el período siguiente.
   """
   periodo_actual: int = Field(ge=2000)
   periodo_siguiente: int | None = Field(default=None, ge=2000)
+  estudiantes_retenidos: list[int] = Field(default_factory=list)
 
 
 class PeticionCierreAnio(SQLModel):
@@ -617,6 +620,7 @@ class PeticionCierreAnio(SQLModel):
   documentos_generados: int = 0
   estudiantes_promovidos: int
   egresados: int
+  estudiantes_retenidos: int = 0
   secciones_creadas: int
   asignaturas_creadas: int
   estudiantes_que_entran_desde_otro_nivel: int = 0

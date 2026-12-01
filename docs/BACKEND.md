@@ -933,17 +933,17 @@ El cierre es **independiente por nivel**: hay dos rutas y cada una solo afecta a
 | POST | `/api/gestion/cerrar-anio/liceo` | Admin o coordinador académico de Liceo | Cierra Liceo, promueve al resto y egresa 5to Año |
 
 ```json
-{ "periodo_actual": 2026, "periodo_siguiente": 2027 }
+{ "periodo_actual": 2026, "periodo_siguiente": 2027, "estudiantes_retenidos": [12, 45] }
 ```
 
-`periodo_siguiente` es opcional: por defecto es `periodo_actual + 1`. Devuelve `200` con `{ nivel, periodo_cerrado, periodo_activado, documentos_generados, estudiantes_promovidos, egresados, secciones_creadas, asignaturas_creadas, estudiantes_que_entran_desde_otro_nivel, advertencias }`.
+`periodo_siguiente` es opcional: por defecto es `periodo_actual + 1`. `estudiantes_retenidos` es opcional: por defecto `[]`; son IDs de `Estudiantes` activos del nivel y del `periodo_actual` que repiten el mismo grado y letra en el período siguiente (por ejemplo, 6to Grado en Escuela o 5to Año en Liceo), sin egresar ni cruzar a otro nivel. Se ignoran duplicados; cualquier ID inexistente, eliminado, egresado o de otro nivel/período devuelve `400` con el motivo por ID y **no ejecuta ningún cambio**. Se acepta cualquier grado activo del nivel, aunque la interfaz solo ofrezca los grados terminales. Devuelve `200` con `{ nivel, periodo_cerrado, periodo_activado, documentos_generados, estudiantes_promovidos, egresados, estudiantes_retenidos, secciones_creadas, asignaturas_creadas, estudiantes_que_entran_desde_otro_nivel, advertencias }`; los retenidos no cuentan como promovidos, egresados ni cruces Escuela→Liceo.
 
 - **No se generan PDFs en el cierre**: `documentos_generados` siempre es `0`. Los listados se piden bajo demanda desde `/api/listados`; no hay modal de resumen posterior al cierre.
 - El coordinador académico solo puede cerrar su nivel; pedir el otro devuelve `403`. Un coordinador conductual o una secretaría reciben `403` en ambas rutas.
 - El período actual debe existir (`404` si no), estar activo y abierto; el siguiente debe ser mayor y no estar cerrado. Puede tener secciones creadas por el cierre del otro nivel: se reutilizan en vez de duplicarse. Si falta un grado destino se devuelve `400`.
 - El cierre toma `FOR UPDATE` sobre el período del nivel y revalida su estado: si otra petición lo cerró primero, devuelve `409 "El periodo ya fue cerrado por otra solicitud"` en vez de repetir el traspaso. Ante `409`, recargar `GET /api/gestion/periodos` y **no reintentar**.
-- El bloqueo es solo del nivel en cierre: cerrar Escuela no impide seguir operando en Liceo ni viceversa.
-- Cerrar Escuela crea/reutiliza las secciones de 1er Año de Liceo para el año siguiente (y su periodo, inactivo) y cuenta esos alumnos en `estudiantes_que_entran_desde_otro_nivel`. Cerrar Liceo clona las asignaturas del año siguiente y marca `fecha_egreso` en 5to Año (solo lectura en la API normal; esos alumnos no se traspasan dos veces).
+- El bloqueo es solo del nivel en cierre: cerrar Escuela no impide seguir operando en Liceo ni viceversa. La validación de retenidos ocurre dentro de esa misma transacción, antes de crear el período siguiente, con lo que un ID inválido no deja cambios parciales.
+- Cerrar Escuela crea/reutiliza las secciones de 1er Año de Liceo para el año siguiente (y su periodo, inactivo) y cuenta esos alumnos en `estudiantes_que_entran_desde_otro_nivel`. Los retenidos siguen en su grado dentro de Escuela y no se cuentan en ese indicador. Cerrar Liceo clona las asignaturas del año siguiente y marca `fecha_egreso` en 5to Año (solo lectura en la API normal; esos alumnos no se traspasan dos veces): los retenidos de 5to conservan `fecha_egreso` vacía.
 - Se replican las combinaciones grado+letra existentes **y las de grado+1 hacia las que se promueve** (`secciones_creadas` incluye ambas), sin docentes titulares. Cada combinación se crea una sola vez aunque ambos niveles cierren en distinto orden.
 
 ### 6.16 Listados (`/api/listados`)

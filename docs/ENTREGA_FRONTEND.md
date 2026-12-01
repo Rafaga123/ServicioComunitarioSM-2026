@@ -289,7 +289,7 @@ Dos rutas independientes:
 - **`POST /api/gestion/cerrar-anio/escuela`** — admin o coordinador académico de ESCUELA.
 - **`POST /api/gestion/cerrar-anio/liceo`** — admin o coordinador académico de LICEO.
 
-Body `SolicitudCierreAnio = { periodo_actual: int (≥2000), periodo_siguiente?: int (≥2000) }` → `200 PeticionCierreAnio`. Si omitís `periodo_siguiente`, se usa `periodo_actual + 1`.
+Body `SolicitudCierreAnio = { periodo_actual: int (≥2000), periodo_siguiente?: int (≥2000), estudiantes_retenidos?: int[] }` → `200 PeticionCierreAnio`. Si omitís `periodo_siguiente`, se usa `periodo_actual + 1`. `estudiantes_retenidos` viene vacío por defecto y es compatible con el body anterior: son IDs de estudiantes activos del nivel y del `periodo_actual` que repiten el mismo grado y letra en el año siguiente. La UI puede ofrecer solo 6° Escuela y 5° Liceo, pero el backend acepta cualquier grado activo del nivel. Duplicados se ignoran; un ID inexistente, eliminado, egresado o de otro nivel/período devuelve `400` con motivo por ID y no ejecuta el cierre. **Desplegar el backend primero y el frontend después.**
 
 ```json
 PeticionCierreAnio = {
@@ -299,6 +299,7 @@ PeticionCierreAnio = {
   "documentos_generados": 0,
   "estudiantes_promovidos": 2,
   "egresados": 0,
+  "estudiantes_retenidos": 0,
   "secciones_creadas": 4,
   "asignaturas_creadas": 0,
   "estudiantes_que_entran_desde_otro_nivel": 1,
@@ -307,7 +308,7 @@ PeticionCierreAnio = {
 ```
 
 Errores (los códigos de negocio están declarados en OpenAPI; `422` es la validación automática del body):
-- `400`: el periodo actual debe estar activo y abierto; `periodo_siguiente` debe ser > `periodo_actual` y no estar cerrado; si falta un grado destino se devuelve `No existe el grado destino X en el catálogo de grados`.
+- `400`: el periodo actual debe estar activo y abierto; `periodo_siguiente` debe ser > `periodo_actual` y no estar cerrado; si falta un grado destino se devuelve `No existe el grado destino X en el catálogo de grados`; si un ID retenido es inválido, `Estudiantes retenidos inválidos: 12 (no existe), 45 (ya egresó)`.
 - `403`: coordinador académico que intenta cerrar **el nivel ajeno**; también conductual y secretaría en ambas rutas.
 - `404`: `Periodo lectivo no encontrado`. El periodo siguiente se crea si falta.
 - `409`: otra solicitud cerró el mismo nivel primero. Recargar periodos; no reintentar.
@@ -315,7 +316,7 @@ Errores (los códigos de negocio están declarados en OpenAPI; `422` es la valid
 
 Efectos (orden):
 1. **No se generan PDFs**: `documentos_generados` siempre es `0`. No hay modal de resumen posterior al cierre; los PDFs se piden bajo demanda desde `/api/listados`.
-2. Traspaso de estudiantes activos del nivel: 6to Grado → 1er Año de Liceo (en el cierre de Escuela); grados intermedios → siguiente grado; 5to Año → egreso (`fecha_egreso`, en el cierre de Liceo).
+2. Traspaso de estudiantes activos del nivel: 6to Grado → 1er Año de Liceo (en el cierre de Escuela); grados intermedios → siguiente grado; 5to Año → egreso (`fecha_egreso`, en el cierre de Liceo). Los `estudiantes_retenidos` se tratan antes: conservan grado y letra en el año nuevo, sin `fecha_egreso`, y no suman a `estudiantes_promovidos`, `egresados` ni `estudiantes_que_entran_desde_otro_nivel`.
 3. Crea/reutiliza las combinaciones grado+letra del año siguiente y las de grado+1 hacia las que se promueve (`secciones_creadas` cuenta solo las creadas), sin titulares. Si el otro nivel ya cerró, sus secciones se reutilizan en vez de duplicarse, en cualquier orden.
 4. Cierra el periodo del nivel y activa el siguiente **solo de ese nivel**. El otro nivel sigue operando normalmente.
 5. El cierre de Escuela también crea el periodo de Liceo del año siguiente (inactivo) si falta; el de Liceo clona las asignaturas del año siguiente.

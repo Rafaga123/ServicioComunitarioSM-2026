@@ -117,6 +117,50 @@ def _estudiantes_activos_periodo(
   ).all()
 
 
+def _validar_estudiantes_retenidos(
+  session: Session,
+  ids: set[int],
+  anio: int,
+  nivel: NivelEducativo,
+) -> None:
+  """Valida que los IDs retenidos estén activos en el nivel y período."""
+  if not ids:
+    return
+
+  activos = {
+    estudiante.id
+    for estudiante in _estudiantes_activos_periodo(session, anio, nivel)
+  }
+  invalidos = ids - activos
+  if not invalidos:
+    return
+
+  estudiantes = {
+    estudiante.id: estudiante
+    for estudiante in session.exec(
+      select(Estudiantes).where(Estudiantes.id.in_(list(invalidos)))
+    ).all()
+  }
+
+  motivos = []
+  for estudiante_id in sorted(invalidos):
+    estudiante = estudiantes.get(estudiante_id)
+    if estudiante is None:
+      motivo = "no existe"
+    elif estudiante.fecha_eliminacion is not None:
+      motivo = "está eliminado"
+    elif estudiante.fecha_egreso is not None:
+      motivo = "ya egresó"
+    else:
+      motivo = f"no pertenece a {nivel.value} {anio}"
+    motivos.append(f"{estudiante_id} ({motivo})")
+
+  raise HTTPException(
+    status_code=400,
+    detail="Estudiantes retenidos inválidos: " + ", ".join(motivos),
+  )
+
+
 def _obtener_o_crear_seccion(
   session: Session,
   grados: dict[int, Grados],
@@ -258,15 +302,30 @@ def _traspasar_estudiantes(
   nivel: NivelEducativo,
   anio_actual: int,
   secciones_nuevas: dict[tuple[int, str], Secciones],
-) -> tuple[int, int, int]:
-  """Promueve a los alumnos activos; devuelve (promovidos, egresados, cruzados)."""
+  ids_retenidos: set[int] | None = None,
+) -> tuple[int, int, int, int]:
+  """Promueve a los alumnos activos; devuelve (promovidos, egresados, cruzados, retenidos)."""
   promovidos = 0
   egresados = 0
   cruzados = 0
+  retenidos = 0
+  ids_retenidos = ids_retenidos or set()
 
   for estudiante in _estudiantes_activos_periodo(session, anio_actual, nivel):
     seccion = estudiante.seccion
     grado = seccion.grado
+
+    if estudiante.id in ids_retenidos:
+      # El repitiente conserva grado y letra en el período siguiente.
+      nueva_seccion = secciones_nuevas.get((grado.numero, seccion.letra))
+      if nueva_seccion is None:
+        raise HTTPException(
+          status_code=500,
+          detail="No se encontró la sección destino para retener un estudiante",
+        )
+      estudiante.id_seccion = nueva_seccion.id
+      retenidos += 1
+      continue
 
     if grado.numero == GRADOS_PROMOVIDOS_MAX:  # 5to Año -> egreso
       estudiante.fecha_egreso = ahora_caracas()
@@ -284,7 +343,7 @@ def _traspasar_estudiantes(
     estudiante.id_seccion = nueva_seccion.id
     promovidos += 1
 
-  return promovidos, egresados, cruzados
+  return promovidos, egresados, cruzados, retenidos
 
 
 def cerrar_anio(
@@ -293,6 +352,7 @@ def cerrar_anio(
   nivel: NivelEducativo,
   periodo_actual: int,
   periodo_siguiente: int | None = None,
+  estudiantes_retenidos: list[int] | None = None,
 ) -> PeticionCierreAnio:
   """Cierra el año de un nivel, activa el siguiente y traspasa estudiantes."""
   anio_siguiente = periodo_siguiente if periodo_siguiente is not None else periodo_actual + 1
@@ -315,13 +375,16 @@ def cerrar_anio(
       detail="El periodo ya fue cerrado por otra solicitud",
     )
 
+  ids_retenidos = set(estudiantes_retenidos or [])
+
   try:
+    _validar_estudiantes_retenidos(session, ids_retenidos, pa.anio, nivel)
     ps = _obtener_o_crear_periodo_siguiente(session, nivel, anio_siguiente)
     secciones_nuevas, secciones_creadas = _crear_secciones_nuevas(
       session, nivel, pa.anio, ps.anio
     )
-    promovidos, egresados, cruzados = _traspasar_estudiantes(
-      session, nivel, pa.anio, secciones_nuevas
+    promovidos, egresados, cruzados, retenidos = _traspasar_estudiantes(
+      session, nivel, pa.anio, secciones_nuevas, ids_retenidos
     )
     asignaturas_creadas = (
       _clonar_asignaturas(session, pa.anio, ps.anio)
@@ -348,7 +411,8 @@ def cerrar_anio(
       usuario.id,
       ModuloAuditoria.cierre_anio,
       "CIERRE AÑO",
-      f"Se cerró el periodo {nivel.value} {pa.anio} y se activó {ps.anio}.",
+      f"Se cerró el periodo {nivel.value} {pa.anio} y se activó {ps.anio}. "
+      f"Estudiantes retenidos: {retenidos}.",
     )
 
     session.flush()
@@ -361,6 +425,7 @@ def cerrar_anio(
       documentos_generados=0,
       estudiantes_promovidos=promovidos,
       egresados=egresados,
+      estudiantes_retenidos=retenidos,
       secciones_creadas=secciones_creadas,
       asignaturas_creadas=asignaturas_creadas,
       estudiantes_que_entran_desde_otro_nivel=cruzados,

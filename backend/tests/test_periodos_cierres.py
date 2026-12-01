@@ -3,8 +3,16 @@
 import pytest
 from sqlmodel import select
 
-from app.models.db import DocumentosGenerados, Estudiantes, Grados, PeriodosLectivos, Secciones
+from app.models.db import (
+  Auditorias,
+  DocumentosGenerados,
+  Estudiantes,
+  Grados,
+  PeriodosLectivos,
+  Secciones,
+)
 from app.models.enums import NivelEducativo
+from tests import soporte
 
 
 def test_periodos_son_por_nivel_y_unicos(cliente, auth, sesion):
@@ -148,3 +156,218 @@ def test_resumen_expone_el_periodo_lectivo(cliente, auth):
   assert respuesta.status_code == 200
   assert respuesta.json()["periodo_lectivo"] == 2026
   assert respuesta.json()["nivel"] == "ESCUELA"
+
+
+def _estudiante_con_grado(sesion, estudiante_id):
+  """Devuelve el estudiante, su sección y su grado actuales."""
+  estudiante = sesion.get(Estudiantes, estudiante_id)
+  seccion = sesion.get(Secciones, estudiante.id_seccion)
+  return estudiante, seccion, sesion.get(Grados, seccion.id_grado)
+
+
+def test_cierre_liceo_retiene_quinto_sin_egresar(cliente, auth, sesion, datos):
+  retenido_id = datos.estudiantes["liceo_11a"].id
+  respuesta = cliente.post(
+    "/api/gestion/cerrar-anio/liceo",
+    json={"periodo_actual": 2026, "estudiantes_retenidos": [retenido_id]},
+    headers=auth("admin"),
+  )
+  assert respuesta.status_code == 200, respuesta.text
+  resultado = respuesta.json()
+  assert resultado["estudiantes_retenidos"] == 1
+  assert resultado["estudiantes_promovidos"] == 1
+  assert resultado["egresados"] == 0
+
+  sesion.expire_all()
+  retenido, seccion, grado = _estudiante_con_grado(sesion, retenido_id)
+  assert retenido.fecha_egreso is None
+  assert seccion.periodo_lectivo == 2027
+  assert grado.numero == 11
+  assert grado.nivel == NivelEducativo.liceo
+
+
+def test_cierre_escuela_retiene_sexto_sin_cruzar(cliente, auth, sesion, datos):
+  retenido_id = datos.estudiantes["escuela_6a"].id
+  respuesta = cliente.post(
+    "/api/gestion/cerrar-anio/escuela",
+    json={"periodo_actual": 2026, "estudiantes_retenidos": [retenido_id]},
+    headers=auth("admin"),
+  )
+  assert respuesta.status_code == 200, respuesta.text
+  resultado = respuesta.json()
+  assert resultado["estudiantes_retenidos"] == 1
+  assert resultado["estudiantes_promovidos"] == 1
+  assert resultado["estudiantes_que_entran_desde_otro_nivel"] == 0
+  assert resultado["egresados"] == 0
+
+  sesion.expire_all()
+  retenido, seccion, grado = _estudiante_con_grado(sesion, retenido_id)
+  assert retenido.fecha_egreso is None
+  assert seccion.periodo_lectivo == 2027
+  assert grado.numero == 6
+  assert grado.nivel == NivelEducativo.escuela
+
+
+def test_cierre_escuela_mixto_cuenta_retenidos_y_cruces(
+  cliente, auth, sesion, datos
+):
+  extra = soporte.crear_estudiante(
+    sesion, datos.secciones["escuela_6a"], "V-2001", "Extra"
+  )
+  sesion.commit()
+  retenido_id = datos.estudiantes["escuela_6a"].id
+
+  respuesta = cliente.post(
+    "/api/gestion/cerrar-anio/escuela",
+    json={"periodo_actual": 2026, "estudiantes_retenidos": [retenido_id]},
+    headers=auth("admin"),
+  )
+  assert respuesta.status_code == 200, respuesta.text
+  resultado = respuesta.json()
+  assert resultado["estudiantes_retenidos"] == 1
+  assert resultado["estudiantes_promovidos"] == 2
+  assert resultado["estudiantes_que_entran_desde_otro_nivel"] == 1
+  assert resultado["egresados"] == 0
+
+  sesion.expire_all()
+  _, _, grado_extra = _estudiante_con_grado(sesion, extra.id)
+  assert grado_extra.numero == 7
+  assert grado_extra.nivel == NivelEducativo.liceo
+  _, _, grado_retenido = _estudiante_con_grado(sesion, retenido_id)
+  assert grado_retenido.numero == 6
+  assert grado_retenido.nivel == NivelEducativo.escuela
+
+
+def test_cierre_liceo_mixto_cuenta_retenidos_y_egresados(
+  cliente, auth, sesion, datos
+):
+  extra = soporte.crear_estudiante(
+    sesion, datos.secciones["liceo_11a"], "V-2002", "Extra"
+  )
+  sesion.commit()
+  retenido_id = datos.estudiantes["liceo_11a"].id
+
+  respuesta = cliente.post(
+    "/api/gestion/cerrar-anio/liceo",
+    json={"periodo_actual": 2026, "estudiantes_retenidos": [retenido_id]},
+    headers=auth("admin"),
+  )
+  assert respuesta.status_code == 200, respuesta.text
+  resultado = respuesta.json()
+  assert resultado["estudiantes_retenidos"] == 1
+  assert resultado["estudiantes_promovidos"] == 1
+  assert resultado["egresados"] == 1
+
+  sesion.expire_all()
+  retenido, _, grado_retenido = _estudiante_con_grado(sesion, retenido_id)
+  assert retenido.fecha_egreso is None
+  assert grado_retenido.numero == 11
+  extra_db, _, _ = _estudiante_con_grado(sesion, extra.id)
+  assert extra_db.fecha_egreso is not None
+
+
+def test_retenido_inexistente_devuelve_400_sin_cambios(
+  cliente, auth, sesion, datos
+):
+  respuesta = cliente.post(
+    "/api/gestion/cerrar-anio/liceo",
+    json={"periodo_actual": 2026, "estudiantes_retenidos": [999999]},
+    headers=auth("admin"),
+  )
+  assert respuesta.status_code == 400, respuesta.text
+  assert "999999" in respuesta.text
+  assert "no existe" in respuesta.text
+
+  sesion.expire_all()
+  periodo = sesion.exec(
+    select(PeriodosLectivos).where(
+      PeriodosLectivos.anio == 2026,
+      PeriodosLectivos.nivel == NivelEducativo.liceo,
+    )
+  ).first()
+  assert periodo is not None
+  assert periodo.activo is True
+  assert periodo.cerrado is False
+  assert sesion.exec(
+    select(Secciones).where(Secciones.periodo_lectivo == 2027)
+  ).all() == []
+  assert sesion.exec(
+    select(PeriodosLectivos).where(PeriodosLectivos.anio == 2027)
+  ).all() == []
+
+
+def test_retenido_de_otro_nivel_devuelve_400(cliente, auth, datos):
+  respuesta = cliente.post(
+    "/api/gestion/cerrar-anio/liceo",
+    json={
+      "periodo_actual": 2026,
+      "estudiantes_retenidos": [datos.estudiantes["escuela_6a"].id],
+    },
+    headers=auth("admin"),
+  )
+  assert respuesta.status_code == 400, respuesta.text
+  assert "no pertenece" in respuesta.text
+
+
+def test_retenidos_vacios_mantienen_comportamiento(cliente, auth, datos):
+  respuesta = cliente.post(
+    "/api/gestion/cerrar-anio/liceo",
+    json={"periodo_actual": 2026, "estudiantes_retenidos": []},
+    headers=auth("admin"),
+  )
+  assert respuesta.status_code == 200, respuesta.text
+  resultado = respuesta.json()
+  assert resultado["estudiantes_retenidos"] == 0
+  assert resultado["estudiantes_promovidos"] == 1
+  assert resultado["egresados"] == 1
+
+
+def test_retenidos_duplicados_cuentan_una_vez(cliente, auth, sesion, datos):
+  retenido_id = datos.estudiantes["liceo_11a"].id
+  respuesta = cliente.post(
+    "/api/gestion/cerrar-anio/liceo",
+    json={
+      "periodo_actual": 2026,
+      "estudiantes_retenidos": [retenido_id, retenido_id],
+    },
+    headers=auth("admin"),
+  )
+  assert respuesta.status_code == 200, respuesta.text
+  resultado = respuesta.json()
+  assert resultado["estudiantes_retenidos"] == 1
+  assert resultado["egresados"] == 0
+
+  sesion.expire_all()
+  seccion = sesion.exec(
+    select(Secciones)
+    .join(Grados, Secciones.id_grado == Grados.id)
+    .where(
+      Secciones.periodo_lectivo == 2027,
+      Grados.numero == 11,
+      Grados.nivel == NivelEducativo.liceo,
+    )
+  ).first()
+  assert seccion is not None
+  estudiantes = sesion.exec(
+    select(Estudiantes).where(Estudiantes.id_seccion == seccion.id)
+  ).all()
+  assert [estudiante.id for estudiante in estudiantes] == [retenido_id]
+
+
+def test_auditoria_incluye_retenidos(cliente, auth, sesion, datos):
+  respuesta = cliente.post(
+    "/api/gestion/cerrar-anio/liceo",
+    json={
+      "periodo_actual": 2026,
+      "estudiantes_retenidos": [datos.estudiantes["liceo_11a"].id],
+    },
+    headers=auth("admin"),
+  )
+  assert respuesta.status_code == 200, respuesta.text
+
+  sesion.expire_all()
+  auditoria = sesion.exec(
+    select(Auditorias).order_by(Auditorias.id.desc())
+  ).first()
+  assert auditoria is not None
+  assert "retenidos: 1" in auditoria.descripcion.lower()
