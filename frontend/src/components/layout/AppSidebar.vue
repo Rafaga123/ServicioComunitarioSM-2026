@@ -9,6 +9,7 @@ import {
   AcademicCapIcon,
   UsersIcon,
   ShieldCheckIcon,
+  ArrowPathIcon,
   XMarkIcon,
   TicketIcon,
 } from "@heroicons/vue/24/outline";
@@ -40,6 +41,11 @@ const todosLosItems = [
     name: "Gestión Académica",
     route: "gestion-academica",
     icon: markRaw(AcademicCapIcon),
+  },
+  {
+    name: "Promoción Escolar",
+    route: "promocion",
+    icon: markRaw(ArrowPathIcon),
   },
   { name: "Usuarios", route: "usuarios", icon: markRaw(UsersIcon) },
   { name: "Auditoría", route: "auditorias", icon: markRaw(ShieldCheckIcon) },

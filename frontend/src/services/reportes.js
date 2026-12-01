@@ -48,6 +48,8 @@ const aReporte = (reporte) => {
     idDocente: reporte.id_docente ?? null,
     idAsignatura: reporte.id_asignatura ?? null,
     articulo: reporte.articulo ?? null,
+    articuloNumero: reporte.articulo_numero ?? '',
+    articuloTexto: reporte.articulo_texto ?? '',
     reglamento: reporte.reglamento ?? '',
     incidencia: reporte.incidencia ?? '',
     defensa: reporte.defensa ?? '',
@@ -172,8 +174,17 @@ const aPayload = (datos) => {
   if (Object.prototype.hasOwnProperty.call(datos, 'idAsignatura')) {
     payload.id_asignatura = datos.idAsignatura ? Number(datos.idAsignatura) : null
   }
-  if (datos.articulo != null) payload.articulo = Number(datos.articulo)
-  if (datos.reglamento) payload.reglamento = datos.reglamento
+  // Los reportes académicos no llevan reglamento ni artículo: se envían en
+  // null para que una edición que cambia de categoría los desvincule.
+  const academico = datos.categoria === CATEGORIAS_REPORTE.ACADEMICO
+  if (Object.prototype.hasOwnProperty.call(datos, 'articulo')) {
+    payload.articulo = academico || !datos.articulo
+      ? null
+      : Number(datos.articulo)
+  }
+  if (Object.prototype.hasOwnProperty.call(datos, 'reglamento')) {
+    payload.reglamento = academico ? null : (datos.reglamento || null)
+  }
   if (datos.incidencia !== undefined) payload.incidencia = String(datos.incidencia).trim()
   if (datos.defensa !== undefined) payload.defensa = String(datos.defensa).trim()
   if (datos.gravedad) payload.nivel_gravedad = datos.gravedad

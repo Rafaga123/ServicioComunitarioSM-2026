@@ -57,6 +57,12 @@ const router = createRouter({
           component: () => import('@/views/GestionAcademicaView.vue'),
           meta: { title: 'Gestión Académica' },
         },
+        {
+          path: 'promocion',
+          name: 'promocion',
+          component: () => import('@/views/PromocionEscolarView.vue'),
+          meta: { title: 'Promoción Escolar' },
+        },
       ],
     },
     { path: '/:pathMatch(.*)*', redirect: '/dashboard' },

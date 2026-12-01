@@ -1,10 +1,54 @@
 <script setup>
-import { ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import AppSidebar from './AppSidebar.vue'
 import AppNavbar from './AppNavbar.vue'
+import { cerrarSesion } from '@/services/auth'
 
 // Controla el sidebar deslizante en móvil
 const sidebarOpen = ref(false)
+
+// Cierre automático por inactividad. Cualquier interacción del usuario
+// reinicia el contador; al volver a la pestaña también se comprueba el tiempo.
+const INACTIVIDAD_MS = 15 * 60 * 1000
+const COMPROBAR_CADA_MS = 30 * 1000
+const eventosActividad = ['pointerdown', 'keydown', 'wheel', 'touchstart']
+
+const router = useRouter()
+let ultimaActividad = Date.now()
+let temporizador = null
+let cerrando = false
+
+const registrarActividad = () => {
+  ultimaActividad = Date.now()
+}
+
+async function verificarInactividad() {
+  if (cerrando || !localStorage.getItem('token')) return
+  if (Date.now() - ultimaActividad < INACTIVIDAD_MS) return
+
+  cerrando = true
+  await cerrarSesion()
+  router.push({ name: 'Login', query: { redirect: router.currentRoute.value.fullPath } })
+}
+
+const alCambiarVisibilidad = () => verificarInactividad()
+
+onMounted(() => {
+  eventosActividad.forEach((evento) => {
+    window.addEventListener(evento, registrarActividad, { passive: true })
+  })
+  document.addEventListener('visibilitychange', alCambiarVisibilidad)
+  temporizador = window.setInterval(verificarInactividad, COMPROBAR_CADA_MS)
+})
+
+onBeforeUnmount(() => {
+  eventosActividad.forEach((evento) => {
+    window.removeEventListener(evento, registrarActividad)
+  })
+  document.removeEventListener('visibilitychange', alCambiarVisibilidad)
+  if (temporizador) window.clearInterval(temporizador)
+})
 </script>
 
 <template>

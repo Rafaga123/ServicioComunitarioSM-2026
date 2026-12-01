@@ -5,11 +5,14 @@
 //   POST   /usuarios/                             -> 201 PeticionUsuario (solo ADMIN)
 //   PUT    /usuarios/{id}                         -> PeticionUsuario        (solo ADMIN)
 //   DELETE /usuarios/{id}                         -> 204                    (solo ADMIN)
+//   POST   /usuarios/{id}/transferir-admin        -> PeticionUsuario        (solo ADMIN)
 //   PUT    /usuarios/me/clave                     -> 204 (clave del propio usuario)
+//   PUT    /usuarios/me/datos                     -> PeticionUsuario (pendiente en backend)
 //
 // La API no permite buscar por nombre de usuario, así que el listado completo
-// se usa para filtrar en cliente. Tampoco permite cambiar la clave de otro
-// usuario: `/me/clave` exige la clave actual de la sesión.
+// se usa para filtrar en cliente. El reset de la clave de otro usuario se hace
+// con `PUT /usuarios/{id}` enviando solo `{ clave }`; `/me/clave` es solo para
+// la clave propia y sí exige la contraseña actual.
 import { apiFetch } from './api'
 
 const RECURSO = '/usuarios/'
@@ -32,11 +35,21 @@ export const NIVELES = [
   { valor: 'ESCUELA', etiqueta: 'Escuela' },
 ]
 
+// El backend exige especialidad cuando el rol es COORDINADOR y la rechaza
+// para SECRETARÍA. El administrador es global y no lleva nivel ni área.
+export const ESPECIALIDADES = [
+  { valor: 'ACADEMICO', etiqueta: 'Académica' },
+  { valor: 'CONDUCTUAL', etiqueta: 'Conductual' },
+]
+
 export const etiquetaRol = (rol) =>
   ROLES_USUARIO.find((opcion) => opcion.valor === rol)?.etiqueta ?? rol ?? '—'
 
 export const etiquetaNivel = (nivel) =>
   NIVELES.find((opcion) => opcion.valor === nivel)?.etiqueta ?? (nivel || 'Todos los niveles')
+
+export const etiquetaEspecialidad = (especialidad) =>
+  ESPECIALIDADES.find((opcion) => opcion.valor === especialidad)?.etiqueta ?? (especialidad || '—')
 
 // PeticionUsuario -> objeto de la vista
 export const aUsuario = (usuario) => ({
@@ -44,21 +57,32 @@ export const aUsuario = (usuario) => ({
   nombre: usuario.nombre ?? '',
   rol: usuario.rol ?? '',
   nivel: usuario.nivel ?? null,
+  especialidad: usuario.especialidad ?? null,
 })
+
+const areaEfectiva = (usuario) =>
+  usuario.rol === 'COORDINADOR' ? (usuario.especialidad || undefined) : undefined
 
 const aPayloadCrear = (usuario) => ({
   nombre: String(usuario.nombre ?? '').trim(),
   clave: usuario.clave ?? '',
   rol: usuario.rol || undefined,
   nivel: usuario.nivel || undefined,
+  especialidad: areaEfectiva(usuario),
 })
 
-// ActualizarUsuario usa exclude_unset: no hay que enviar campos vacíos.
+// ActualizarUsuario usa exclude_unset: no hay que enviar campos vacíos. Si se
+// cambia el rol a secretaría, el backend exige enviar especialidad en null.
 const aPayloadActualizar = (usuario) => {
   const payload = {}
   if (usuario.nombre !== undefined) payload.nombre = String(usuario.nombre).trim()
   if (usuario.rol !== undefined) payload.rol = usuario.rol || undefined
   if (usuario.nivel !== undefined) payload.nivel = usuario.nivel || undefined
+  if (usuario.rol === 'COORDINADOR') {
+    payload.especialidad = areaEfectiva(usuario) ?? null
+  } else if (usuario.rol === 'SECRETARIA') {
+    payload.especialidad = null
+  }
   return payload
 }
 
@@ -139,10 +163,47 @@ export async function eliminarUsuario(id) {
   return apiFetch(`${RECURSO}${id}`, { method: 'DELETE' })
 }
 
+/**
+ * Transfiere el rol de administrador. El backend da de baja al administrador
+ * saliente y cambia la versión de los tokens, así que la sesión actual queda
+ * invalidada al completarse.
+ */
+export async function transferirAdmin(id) {
+  return aUsuario(
+    await apiFetch(`${RECURSO}${id}/transferir-admin`, { method: 'POST' }),
+  )
+}
+
+/**
+ * Actualiza los datos de la propia cuenta.
+ * Contrato pendiente de implementar en el backend: PUT /usuarios/me/datos.
+ */
+export async function actualizarMisDatos({ nombre }) {
+  return aUsuario(
+    await apiFetch(`${RECURSO}me/datos`, {
+      method: 'PUT',
+      body: { nombre: String(nombre ?? '').trim() },
+    }),
+  )
+}
+
 /** Cambia la clave del usuario autenticado; requiere la clave actual. */
 export async function cambiarMiClave({ claveActual, claveNueva }) {
   return apiFetch(`${RECURSO}me/clave`, {
     method: 'PUT',
     body: { clave_actual: claveActual, clave_nueva: claveNueva },
   })
+}
+
+/**
+ * Restablece la clave de otro usuario (solo administradores).
+ * El backend revoca todas las sesiones del usuario afectado.
+ */
+export async function restablecerClaveUsuario(id, clave) {
+  return aUsuario(
+    await apiFetch(`${RECURSO}${id}`, {
+      method: 'PUT',
+      body: { clave },
+    }),
+  )
 }

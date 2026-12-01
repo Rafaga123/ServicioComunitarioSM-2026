@@ -1,11 +1,12 @@
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { nomEst } from '@/components/gestion-academica/helpers'
 import { sesion } from '@/services/auth'
 import { buscarEstudiantes, obtenerEstudiante } from '@/services/estudiantes'
 import { consultarHorarioEstudiante } from '@/services/horarios'
 import { obtenerSeccion } from '@/services/secciones'
-import { REGLAMENTOS_REPORTE } from '@/services/reportes'
+import { listarArticulos } from '@/services/catalogos'
+import { CATEGORIAS_REPORTE, REGLAMENTOS_REPORTE } from '@/services/reportes'
 import { ACEPTAR_ARCHIVOS, validarArchivoAdjunto } from '@/utils/archivos'
 
 const props = defineProps({
@@ -53,6 +54,12 @@ const termino = ref('')
 const resultados = ref([])
 const buscando = ref(false)
 
+// Catálogo de artículos: se pide una vez y se filtra por gravedad. El valor
+// enviado al backend es el id del catálogo, nunca el número escrito a mano.
+const articulos = ref([])
+const cargandoArticulos = ref(false)
+const errorArticulos = ref('')
+
 // Docente derivado del horario del estudiante, igual que en el formulario de pases.
 const docenteDerivado = reactive({
   cargando: false,
@@ -77,6 +84,12 @@ let temporizadorBusqueda = null
 let temporizadorDocente = null
 
 const modoEdicion = computed(() => Boolean(props.reporte))
+const esConductual = computed(
+  () => formulario.categoria === CATEGORIAS_REPORTE.CONDUCTUAL,
+)
+const articulosDisponibles = computed(() =>
+  articulos.value.filter((articulo) => articulo.gravedad === formulario.gravedad),
+)
 
 const claseCampo =
   'w-full rounded-md border border-[#aeb2b8] bg-white px-2.5 py-2 text-sm text-[#242a35] focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-[#3454c5]'
@@ -223,6 +236,48 @@ function resolverDocente() {
 
 watch([estudiante, () => formulario.fecha, () => formulario.hora], resolverDocente)
 
+async function cargarArticulos() {
+  if (articulos.value.length || cargandoArticulos.value) return
+  cargandoArticulos.value = true
+  errorArticulos.value = ''
+  try {
+    articulos.value = await listarArticulos()
+  } catch (e) {
+    errorArticulos.value = e?.message || 'No se pudo cargar el catálogo de artículos.'
+  } finally {
+    cargandoArticulos.value = false
+  }
+}
+
+watch(esConductual, (conductual) => {
+  if (!conductual) {
+    formulario.articulo = ''
+    formulario.reglamento = ''
+  }
+})
+
+watch(() => formulario.gravedad, () => {
+  const seleccionado = articulos.value.find(
+    (articulo) => String(articulo.id) === String(formulario.articulo),
+  )
+  if (seleccionado && seleccionado.gravedad !== formulario.gravedad) {
+    formulario.articulo = ''
+  }
+})
+
+watch(() => formulario.articulo, () => {
+  const seleccionado = articulos.value.find(
+    (articulo) => String(articulo.id) === String(formulario.articulo),
+  )
+  // En conductual la gravedad la define el artículo; el backend exige que
+  // coincidan. En académico la gravedad la elige el coordinador.
+  if (esConductual.value && seleccionado) {
+    formulario.gravedad = seleccionado.gravedad
+  }
+})
+
+onMounted(cargarArticulos)
+
 function limpiarSeleccionEstudiante() {
   estudiante.value = null
   resultados.value = []
@@ -332,6 +387,7 @@ async function cargarInicial() {
   }
 
   try {
+    await cargarArticulos()
     if (props.reporte.idEstudiante) {
       try {
         const est = await obtenerEstudiante(props.reporte.idEstudiante)
@@ -409,7 +465,8 @@ function enviarFormulario() {
   if (props.guardando) return
   errorFormulario.value = ''
 
-  const articulo = Number(formulario.articulo)
+  const conductual = esConductual.value
+  const articulo = conductual ? Number(formulario.articulo) : null
   if (!estudiante.value) {
     errorFormulario.value = 'Busca y selecciona un estudiante.'
     return
@@ -422,13 +479,15 @@ function enviarFormulario() {
     errorFormulario.value = 'Selecciona el tipo de reporte.'
     return
   }
-  if (!Number.isInteger(articulo) || articulo < 1) {
-    errorFormulario.value = 'El artículo debe ser un número entero mayor que cero.'
-    return
-  }
-  if (!formulario.reglamento) {
-    errorFormulario.value = 'Selecciona el reglamento aplicable.'
-    return
+  if (conductual) {
+    if (!Number.isInteger(articulo) || articulo < 1) {
+      errorFormulario.value = 'Selecciona el artículo aplicable.'
+      return
+    }
+    if (!formulario.reglamento) {
+      errorFormulario.value = 'Selecciona el reglamento aplicable.'
+      return
+    }
   }
   if (!formulario.incidencia.trim()) {
     errorFormulario.value = 'Describe la incidencia.'
@@ -466,11 +525,11 @@ function enviarFormulario() {
     @submit.prevent="enviarFormulario"
   >
     <div
-      v-if="errorCarga || errorDatos || errorFormulario"
+      v-if="errorCarga || errorDatos || errorFormulario || errorArticulos"
       role="alert"
       class="rounded-lg bg-[#fbd5d2] px-3 py-2 text-[13px] font-semibold text-[#8a1c14]"
     >
-      {{ errorFormulario || errorCarga || errorDatos }}
+      {{ errorFormulario || errorCarga || errorDatos || errorArticulos }}
     </div>
 
     <section class="rounded-[9px] border border-[#c8cbd1] bg-white px-4 pt-3.5 pb-4 shadow-sm">
@@ -656,18 +715,28 @@ function enviarFormulario() {
             </select>
           </label>
 
-          <label class="grid min-w-0 gap-1 text-xs text-[#414752]">
-            <span>Artículo (número)</span>
-            <input
-              v-model="formulario.articulo"
-              type="number"
-              min="1"
-              step="1"
-              name="articulo"
-              :class="claseCampoCorto"
-            />
+          <label v-if="esConductual" class="grid min-w-0 gap-1 text-xs text-[#414752]">
+            <span>Artículo</span>
+            <select v-model="formulario.articulo" name="articulo" :class="claseCampoCorto">
+              <option value="" disabled>Seleccionar</option>
+              <option
+                v-for="articulo in articulosDisponibles"
+                :key="articulo.id"
+                :value="articulo.id"
+              >
+                Art. {{ articulo.numero }} — {{ articulo.texto }}
+              </option>
+            </select>
           </label>
         </div>
+
+        <p
+          v-if="esConductual && !cargandoArticulos && !articulosDisponibles.length"
+          role="status"
+          class="mt-2.5 text-xs font-semibold text-[#8a1c14]"
+        >
+          No hay artículos registrados para la gravedad seleccionada.
+        </p>
 
         <p
           v-if="estudiante && docenteDerivado.aviso && !docenteDerivado.cargando"
@@ -687,6 +756,9 @@ function enviarFormulario() {
         <fieldset class="mt-3 border-0 p-0">
           <legend class="mb-2 text-xs font-bold text-[#414752]">
             Gravedad del incidente
+            <span v-if="esConductual" class="font-normal text-[#5b6a72]">
+              (la define el artículo seleccionado)
+            </span>
           </legend>
           <div class="flex flex-wrap gap-2.5">
             <label
@@ -706,6 +778,7 @@ function enviarFormulario() {
                 type="radio"
                 name="gravedad"
                 :value="nivel.valor"
+                :disabled="esConductual"
               />
               <span class="text-sm font-bold">{{ nivel.texto }}</span>
               <span class="text-[11px] font-normal opacity-80">{{ nivel.detalle }}</span>
@@ -727,7 +800,7 @@ function enviarFormulario() {
           ></textarea>
         </label>
 
-        <fieldset class="mt-3 flex flex-wrap gap-2 border-0 p-0">
+        <fieldset v-if="esConductual" class="mt-3 flex flex-wrap gap-2 border-0 p-0">
           <legend class="mb-2 text-xs font-bold text-[#414752]">Reglamento</legend>
           <label
             v-for="reglamento in REGLAMENTOS_REPORTE"

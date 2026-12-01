@@ -1,7 +1,7 @@
 <script setup>
 // Tabla de cuentas de usuario con las mismas clases que los listados de
 // gestión académica (th, td, tag, btnMini y sinRes).
-import { etiquetaRol, etiquetaNivel } from '@/services/usuarios'
+import { etiquetaRol, etiquetaNivel, etiquetaEspecialidad } from '@/services/usuarios'
 import { th, td, btnMini, tag, nada, sinRes } from '../gestion-academica/estilos'
 
 defineProps({
@@ -11,7 +11,7 @@ defineProps({
   filtrando: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['editar', 'eliminar'])
+const emit = defineEmits(['editar', 'clave', 'eliminar', 'transferir'])
 
 const esAdmin = (usuario) => usuario?.rol === 'ADMINISTRADOR'
 </script>
@@ -29,6 +29,7 @@ const esAdmin = (usuario) => usuario?.rol === 'ADMINISTRADOR'
           <th :class="th">Usuario</th>
           <th :class="th">Rol</th>
           <th :class="th">Nivel</th>
+          <th :class="th">Especialidad</th>
           <th :class="[th, 'text-right']">Acciones</th>
         </tr>
       </thead>
@@ -44,6 +45,10 @@ const esAdmin = (usuario) => usuario?.rol === 'ADMINISTRADOR'
             <span v-if="usuario.nivel" :class="tag">{{ etiquetaNivel(usuario.nivel) }}</span>
             <span v-else :class="nada">—</span>
           </td>
+          <td :class="[td, 'whitespace-nowrap']">
+            <span v-if="usuario.especialidad" :class="tag">{{ etiquetaEspecialidad(usuario.especialidad) }}</span>
+            <span v-else :class="nada">—</span>
+          </td>
           <td :class="[td, 'whitespace-nowrap text-right']">
             <template v-if="esAdmin(usuario)">
               <span :class="nada">Sin acciones</span>
@@ -56,6 +61,22 @@ const esAdmin = (usuario) => usuario?.rol === 'ADMINISTRADOR'
                 @click="emit('editar', usuario)"
               >
                 Editar
+              </button>
+              <button
+                type="button"
+                :class="btnMini"
+                :aria-label="'Restablecer clave de ' + usuario.nombre"
+                @click="emit('clave', usuario)"
+              >
+                Restablecer clave
+              </button>
+              <button
+                type="button"
+                :class="btnMini"
+                :aria-label="'Transferir administrador a ' + usuario.nombre"
+                @click="emit('transferir', usuario)"
+              >
+                Transferir admin
               </button>
               <button
                 type="button"

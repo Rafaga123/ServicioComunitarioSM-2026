@@ -4,7 +4,7 @@ Gestión académica y disciplinaria para una escuela y un liceo. El backend es u
 
 ## Estado de la entrega
 
-- Backend: **16 routers, 51 paths y 88 operaciones** en `/docs` y `/openapi.json`.
+- Backend: **16 routers, 52 paths y 89 operaciones** en `/docs` y `/openapi.json`.
 - Sin Alembic. En el arranque se crean las tablas y se aplican migraciones no destructivas: `usuarios.version_tokens`, `usuarios.especialidad`, `periodos_lectivos.nivel`, el valor `docentes` del enum de documentos, `reportes.articulo` y `reportes.reglamento` opcionales con FK a `articulos`, `reportes.id_asignatura` y los índices de claves foráneas.
 - Estado de ramas: `backend-dev` sincronizada con `origin/backend-dev`; `deploy-dev` es la rama de release (recibe solo merges aprobados desde `frontend-dev`). **Sin merge a `main`** sin autorización.
 - Los cambios de backend e instalador no requieren tocar `frontend/src`.
@@ -40,7 +40,6 @@ Ubicación: `frontend/`. En desarrollo apunta a `http://localhost:8000/api`; en 
 - Autorización: `Authorization: Bearer <access_token>` en el resto de las rutas.
 - Cualquier `401` debe limpiar la sesión local y redirigir al login; no hay refresh token.
 - La guía corta de conexión y actualización de datos está en [`docs/FRONTEND.md`](docs/FRONTEND.md).
-- El contrato detallado por entidad está en [`docs/ENTREGA_FRONTEND.md`](docs/ENTREGA_FRONTEND.md).
 
 ## Documentación
 
@@ -48,6 +47,4 @@ Ubicación: `frontend/`. En desarrollo apunta a `http://localhost:8000/api`; en 
 | --- | --- |
 | [`docs/BACKEND.md`](docs/BACKEND.md) | Detalle de instalación, API, reglas de negocio y datos. |
 | [`docs/FRONTEND.md`](docs/FRONTEND.md) | Guía corta de conexión, errores y refresco de pantallas. |
-| [`docs/ENTREGA_FRONTEND.md`](docs/ENTREGA_FRONTEND.md) | Contrato completo para el equipo de frontend. |
 | [`docs/DESPLIEGUE.md`](docs/DESPLIEGUE.md) | Construcción de `setup.exe`, servicio de Windows, `.env`, Tailscale y configurador. |
-| [`docs/PENDIENTES.md`](docs/PENDIENTES.md) | Tareas y limitaciones conocidas. |

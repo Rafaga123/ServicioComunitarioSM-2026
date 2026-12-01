@@ -4,16 +4,21 @@ import { useRecursoPaginado } from '@/composables/useRecursoPaginado'
 import { norm } from '@/components/gestion-academica/helpers'
 import { card, inp, lbl, btnP, btnS, btnPag } from '@/components/gestion-academica/estilos'
 import UsuariosTabla from '@/components/usuarios/UsuariosTabla.vue'
+import { cargarPerfil, cerrarSesion } from '@/services/auth'
 import {
   listarUsuarios,
   listarTodosUsuarios,
   crearUsuario,
   actualizarUsuario,
+  actualizarMisDatos,
   eliminarUsuario,
+  transferirAdmin,
   cambiarMiClave,
+  restablecerClaveUsuario,
   ROLES_ASIGNABLES,
   ROLES_USUARIO,
   NIVELES,
+  ESPECIALIDADES,
 } from '@/services/usuarios'
 
 const POR_PAGINA = 10
@@ -131,12 +136,36 @@ const trasCambio = async (mensaje) => {
 
 // ───────────── Alta y edición (un solo panel) ─────────────
 const panel = reactive({ abierto: false, modo: 'crear', guardando: false })
-const form = reactive({ id: null, nombre: '', rol: '', nivel: '', clave: '', confirmar: '' })
+const form = reactive({
+  id: null,
+  nombre: '',
+  rol: '',
+  nivel: '',
+  especialidad: '',
+  clave: '',
+  confirmar: '',
+})
 const errorForm = ref('')
 const panelRef = ref(null)
 const tituloPanel = computed(() => (panel.modo === 'crear' ? 'Nuevo usuario' : 'Editar usuario'))
 
-const formVacio = () => ({ id: null, nombre: '', rol: '', nivel: '', clave: '', confirmar: '' })
+const requiereEspecialidad = computed(() => form.rol === 'COORDINADOR')
+
+// La secretaría no lleva área: al cambiar de rol se limpia para no enviar un
+// valor que el backend rechazaría.
+watch(requiereEspecialidad, (requiere) => {
+  if (!requiere) form.especialidad = ''
+})
+
+const formVacio = () => ({
+  id: null,
+  nombre: '',
+  rol: '',
+  nivel: '',
+  especialidad: '',
+  clave: '',
+  confirmar: '',
+})
 
 const enfocarPanel = () => {
   nextTick(() => panelRef.value?.querySelector('input, select')?.focus())
@@ -158,6 +187,7 @@ const abrirEditar = (usuario) => {
     nombre: usuario.nombre,
     rol: usuario.rol,
     nivel: usuario.nivel || '',
+    especialidad: usuario.especialidad || '',
   })
   errorForm.value = ''
   panel.modo = 'editar'
@@ -179,11 +209,15 @@ const guardar = async () => {
     errorForm.value = 'El usuario, el rol y el nivel son obligatorios.'
     return
   }
+  if (requiereEspecialidad.value && !form.especialidad) {
+    errorForm.value = 'Indica la especialidad del coordinador.'
+    return
+  }
 
   const creando = panel.modo === 'crear'
   if (creando) {
-    if (form.clave.length < 8) {
-      errorForm.value = 'La contraseña debe tener al menos 8 caracteres.'
+    if (form.clave.length < 8 || form.clave.length > 72) {
+      errorForm.value = 'La contraseña debe tener entre 8 y 72 caracteres.'
       return
     }
     if (form.clave !== form.confirmar) {
@@ -200,6 +234,7 @@ const guardar = async () => {
         clave: form.clave,
         rol: form.rol,
         nivel: form.nivel,
+        especialidad: form.especialidad,
       })
       panel.abierto = false
       await trasCambio('Usuario creado correctamente.')
@@ -208,6 +243,7 @@ const guardar = async () => {
         nombre: form.nombre,
         rol: form.rol,
         nivel: form.nivel,
+        especialidad: form.especialidad,
       })
       panel.abierto = false
       await trasCambio('Usuario actualizado correctamente.')
@@ -249,25 +285,109 @@ const confirmarBaja = async () => {
   }
 }
 
-// ───────────── Cambiar la clave de la sesión ─────────────
-const modalClave = ref(false)
+// ───────────── Transferencia de administrador ─────────────
+const confirmacionTransferencia = reactive({ abierta: false, usuario: null })
+const transfiriendo = ref(false)
+const errorTransferencia = ref('')
+
+const pedirTransferencia = (usuario) => {
+  if (esAdmin(usuario)) return
+  confirmacionTransferencia.usuario = usuario
+  errorTransferencia.value = ''
+  confirmacionTransferencia.abierta = true
+}
+
+const cerrarTransferencia = () => {
+  if (transfiriendo.value) return
+  confirmacionTransferencia.abierta = false
+  confirmacionTransferencia.usuario = null
+  errorTransferencia.value = ''
+}
+
+const confirmarTransferencia = async () => {
+  if (transfiriendo.value) return
+  transfiriendo.value = true
+  errorTransferencia.value = ''
+  try {
+    await transferirAdmin(confirmacionTransferencia.usuario.id)
+    // El backend inhabilita al administrador saliente: la sesión local ya no
+    // sirve y debe iniciarse con la cuenta entrante.
+    await cerrarSesion({ revocar: false })
+    window.location.assign('/login')
+  } catch (error) {
+    errorTransferencia.value = error?.message || 'No se pudo transferir el rol.'
+    transfiriendo.value = false
+  }
+}
+
+// ───────────── Mi cuenta ─────────────
+const miCuenta = reactive({
+  abierta: false,
+  guardandoDatos: false,
+  guardandoClave: false,
+})
+const formDatos = reactive({ nombre: '' })
+const errorDatos = ref('')
 const errorClave = ref('')
 const formClave = reactive({ actual: '', nueva: '', confirmar: '' })
 
-const abrirClave = () => {
-  Object.assign(formClave, { actual: '', nueva: '', confirmar: '' })
+const nombreMiCuentaValido = computed(() => {
+  const nombre = formDatos.nombre.trim()
+  return nombre.length >= 1 && nombre.length <= 100
+})
+
+const abrirMiCuenta = async () => {
+  errorDatos.value = ''
   errorClave.value = ''
-  modalClave.value = true
+  Object.assign(formClave, { actual: '', nueva: '', confirmar: '' })
+  miCuenta.guardandoDatos = false
+  miCuenta.guardandoClave = false
+  miCuenta.abierta = true
+  const perfil = await cargarPerfil()
+  formDatos.nombre = perfil?.nombre ?? ''
+}
+
+const cerrarMiCuenta = () => {
+  if (miCuenta.guardandoDatos || miCuenta.guardandoClave) return
+  miCuenta.abierta = false
+  errorDatos.value = ''
+  errorClave.value = ''
+  formDatos.nombre = ''
+  Object.assign(formClave, { actual: '', nueva: '', confirmar: '' })
+}
+
+const guardarMisDatos = async () => {
+  if (miCuenta.guardandoDatos) return
+  errorDatos.value = ''
+
+  if (!nombreMiCuentaValido.value) {
+    errorDatos.value = 'El nombre de usuario debe tener entre 1 y 100 caracteres.'
+    return
+  }
+
+  miCuenta.guardandoDatos = true
+  try {
+    await actualizarMisDatos({ nombre: formDatos.nombre })
+    await cargarPerfil()
+    await trasCambio('Tus datos se actualizaron correctamente.')
+  } catch (error) {
+    errorDatos.value = [404, 405].includes(error?.status)
+      ? 'La edición del nombre aún no está disponible en el backend. Falta el endpoint PUT /api/usuarios/me/datos.'
+      : error?.message || 'No se pudo actualizar tu nombre de usuario.'
+  } finally {
+    miCuenta.guardandoDatos = false
+  }
 }
 
 const guardarClave = async () => {
+  if (miCuenta.guardandoClave) return
   errorClave.value = ''
   if (!formClave.actual) {
     errorClave.value = 'Indica tu contraseña actual.'
     return
   }
-  if (formClave.nueva.length < 8) {
-    errorClave.value = 'La nueva contraseña debe tener al menos 8 caracteres.'
+  if (formClave.nueva.length < 8 || formClave.nueva.length > 72) {
+    errorClave.value = 'La nueva contraseña debe tener entre 8 y 72 caracteres.'
     return
   }
   if (formClave.nueva !== formClave.confirmar) {
@@ -275,12 +395,76 @@ const guardarClave = async () => {
     return
   }
 
+  miCuenta.guardandoClave = true
   try {
     await cambiarMiClave({ claveActual: formClave.actual, claveNueva: formClave.nueva })
-    modalClave.value = false
-    aviso.value = 'Tu contraseña se actualizó correctamente.'
+    // El backend revoca todas las sesiones al cambiar la clave, incluida la
+    // actual. Limpiamos el token local y pedimos login con la nueva clave.
+    await cerrarSesion({ revocar: false })
+    window.location.assign('/login?clave=actualizada')
   } catch (error) {
     errorClave.value = error?.message || 'No se pudo cambiar la contraseña.'
+  } finally {
+    miCuenta.guardandoClave = false
+  }
+}
+
+// ───────────── Reset de clave de otro usuario ─────────────
+const modalClaveUsuario = reactive({
+  abierta: false,
+  usuario: null,
+  guardando: false,
+  nueva: '',
+  confirmar: '',
+})
+const errorClaveUsuario = ref('')
+
+const abrirClaveUsuario = (usuario) => {
+  if (esAdmin(usuario)) return
+  modalClaveUsuario.usuario = usuario
+  modalClaveUsuario.nueva = ''
+  modalClaveUsuario.confirmar = ''
+  modalClaveUsuario.guardando = false
+  errorClaveUsuario.value = ''
+  modalClaveUsuario.abierta = true
+}
+
+const cerrarClaveUsuario = () => {
+  if (modalClaveUsuario.guardando) return
+  modalClaveUsuario.abierta = false
+  modalClaveUsuario.usuario = null
+  modalClaveUsuario.nueva = ''
+  modalClaveUsuario.confirmar = ''
+  errorClaveUsuario.value = ''
+}
+
+const guardarClaveUsuario = async () => {
+  if (modalClaveUsuario.guardando || !modalClaveUsuario.usuario) return
+  errorClaveUsuario.value = ''
+
+  if (modalClaveUsuario.nueva.length < 8 || modalClaveUsuario.nueva.length > 72) {
+    errorClaveUsuario.value = 'La contraseña debe tener entre 8 y 72 caracteres.'
+    return
+  }
+  if (modalClaveUsuario.nueva !== modalClaveUsuario.confirmar) {
+    errorClaveUsuario.value = 'Las contraseñas no coinciden.'
+    return
+  }
+
+  modalClaveUsuario.guardando = true
+  try {
+    await restablecerClaveUsuario(
+      modalClaveUsuario.usuario.id,
+      modalClaveUsuario.nueva,
+    )
+    const nombre = modalClaveUsuario.usuario.nombre
+    modalClaveUsuario.guardando = false
+    cerrarClaveUsuario()
+    await trasCambio(`Clave de «${nombre}» restablecida. Sus sesiones quedaron cerradas.`)
+  } catch (error) {
+    errorClaveUsuario.value = error?.message || 'No se pudo restablecer la clave.'
+  } finally {
+    modalClaveUsuario.guardando = false
   }
 }
 </script>
@@ -296,9 +480,9 @@ const guardarClave = async () => {
             Gestiona cuentas de coordinación y secretaría. Solo administradores.
           </p>
         </div>
-        <button type="button" :class="btnS" @click="abrirClave">
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-          Cambiar mi clave
+        <button type="button" :class="btnS" @click="abrirMiCuenta">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+          Mi cuenta
         </button>
       </div>
 
@@ -359,7 +543,9 @@ const guardarClave = async () => {
           :cargando="cargando"
           :filtrando="filtrando"
           @editar="abrirEditar"
+          @clave="abrirClaveUsuario"
           @eliminar="pedirBaja"
+          @transferir="pedirTransferencia"
         />
 
         <!-- Estado vacío: sin datos o sin coincidencias de filtro -->
@@ -468,14 +654,25 @@ const guardarClave = async () => {
                 </div>
               </div>
 
+              <div v-if="requiereEspecialidad">
+                <label for="u-especialidad" :class="lbl">Especialidad</label>
+                <select id="u-especialidad" v-model="form.especialidad" :class="[inp, 'mt-1']">
+                  <option value="" disabled>Selecciona</option>
+                  <option v-for="area in ESPECIALIDADES" :key="area.valor" :value="area.valor">{{ area.etiqueta }}</option>
+                </select>
+                <p class="mt-1 text-xs text-[#5b6a72]">
+                  La especialidad define a qué módulos podrá acceder el coordinador.
+                </p>
+              </div>
+
               <template v-if="panel.modo === 'crear'">
                 <div>
                   <label for="u-clave" :class="lbl">Contraseña</label>
-                  <input id="u-clave" v-model="form.clave" type="password" placeholder="Mínimo 8 caracteres" autocomplete="new-password" :class="[inp, 'mt-1']">
+                  <input id="u-clave" v-model="form.clave" type="password" placeholder="Entre 8 y 72 caracteres" maxlength="72" autocomplete="new-password" :class="[inp, 'mt-1']">
                 </div>
                 <div>
                   <label for="u-confirmar" :class="lbl">Verificar contraseña</label>
-                  <input id="u-confirmar" v-model="form.confirmar" type="password" placeholder="Repite la contraseña" autocomplete="new-password" :class="[inp, 'mt-1']">
+                  <input id="u-confirmar" v-model="form.confirmar" type="password" placeholder="Repite la contraseña" maxlength="72" autocomplete="new-password" :class="[inp, 'mt-1']">
                 </div>
               </template>
             </div>
@@ -505,36 +702,131 @@ const guardarClave = async () => {
         </div>
       </div>
 
-      <!-- Cambiar la clave de la sesión -->
-      <div v-if="modalClave" class="fixed inset-0 z-[70] grid place-items-center bg-[#0f1f24]/60 p-4 font-sans" @keydown.esc="modalClave = false">
-        <div role="dialog" aria-modal="true" aria-label="Cambiar mi clave" class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-          <div class="flex items-center justify-between border-b border-[#d5dbe6] pb-4">
+      <!-- Confirmación de transferencia de administrador -->
+      <div v-if="confirmacionTransferencia.abierta" class="fixed inset-0 z-[70] grid place-items-center bg-[#0f1f24]/60 p-4 font-sans" @keydown.esc="cerrarTransferencia">
+        <div role="alertdialog" aria-modal="true" aria-label="Transferir administrador" class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+          <h2 class="text-lg font-bold text-[#233E47]">Transferir administrador</h2>
+          <p class="mt-2 text-sm text-[#4a5a63]">
+            «{{ confirmacionTransferencia.usuario?.nombre }}» será el nuevo administrador. Tu cuenta actual quedará dada de baja y tendrás que iniciar sesión nuevamente.
+          </p>
+          <p v-if="errorTransferencia" role="alert" class="mt-3 rounded-xl bg-[#fbd5d2] px-4 py-3 text-sm font-semibold text-[#8a1c14]">{{ errorTransferencia }}</p>
+          <div class="mt-5 flex justify-end gap-3">
+            <button type="button" :class="btnS" :disabled="transfiriendo" @click="cerrarTransferencia">Cancelar</button>
+            <button type="button" :class="btnP" :disabled="transfiriendo" @click="confirmarTransferencia">
+              {{ transfiriendo ? 'Transfiriendo…' : 'Transferir' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mi cuenta -->
+      <div
+        v-if="miCuenta.abierta"
+        class="fixed inset-0 z-[70] grid place-items-center bg-[#0f1f24]/60 p-4 font-sans"
+        @keydown.esc="cerrarMiCuenta"
+      >
+        <div role="dialog" aria-modal="true" aria-label="Mi cuenta" class="flex max-h-[90vh] w-full max-w-xl flex-col rounded-2xl bg-white shadow-2xl">
+          <div class="flex items-center justify-between border-b border-[#d5dbe6] px-6 py-4">
             <div>
-              <h2 class="text-lg font-bold text-[#233E47]">Cambiar mi clave</h2>
-              <p class="mt-0.5 text-sm text-[#4a5a63]">Se actualiza la contraseña de tu propia cuenta.</p>
+              <h2 class="text-lg font-bold text-[#233E47]">Mi cuenta</h2>
+              <p class="mt-0.5 text-sm text-[#4a5a63]">Actualiza tu nombre de usuario o tu contraseña.</p>
             </div>
-            <button type="button" aria-label="Cerrar" class="grid h-10 w-10 place-items-center rounded-lg text-[#233E47] hover:bg-[#e4ecf8]" @click="modalClave = false">
+            <button type="button" aria-label="Cerrar" class="grid h-10 w-10 place-items-center rounded-lg text-[#233E47] hover:bg-[#e4ecf8]" @click="cerrarMiCuenta">
               <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
             </button>
           </div>
 
-          <form class="mt-4 space-y-4" @submit.prevent="guardarClave">
-            <p v-if="errorClave" role="alert" class="rounded-xl bg-[#fbd5d2] px-4 py-3 text-sm font-semibold text-[#8a1c14]">{{ errorClave }}</p>
+          <div class="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+            <form class="space-y-4" @submit.prevent="guardarMisDatos">
+              <div>
+                <p class="text-sm font-bold text-[#233E47]">Datos de la cuenta</p>
+                <p class="mt-0.5 text-xs text-[#5b6a72]">Rol: Administrador · Todos los niveles</p>
+              </div>
+              <p v-if="errorDatos" role="alert" class="rounded-xl bg-[#fbd5d2] px-4 py-3 text-sm font-semibold text-[#8a1c14]">{{ errorDatos }}</p>
+              <div>
+                <label for="mic-nombre" :class="lbl">Nombre de usuario</label>
+                <input id="mic-nombre" v-model="formDatos.nombre" type="text" maxlength="100" autocomplete="off" :class="[inp, 'mt-1']">
+              </div>
+              <div class="flex justify-end">
+                <button type="submit" :class="btnP" :disabled="!nombreMiCuentaValido || miCuenta.guardandoDatos">
+                  {{ miCuenta.guardandoDatos ? 'Guardando…' : 'Guardar datos' }}
+                </button>
+              </div>
+            </form>
+
+            <div class="border-t border-[#e3e8ee] pt-5">
+              <form class="space-y-4" @submit.prevent="guardarClave">
+                <div>
+                  <p class="text-sm font-bold text-[#233E47]">Contraseña</p>
+                  <p class="mt-0.5 text-xs text-[#5b6a72]">
+                    Al cambiarla se cierra tu sesión y debes ingresar nuevamente.
+                  </p>
+                </div>
+                <p v-if="errorClave" role="alert" class="rounded-xl bg-[#fbd5d2] px-4 py-3 text-sm font-semibold text-[#8a1c14]">{{ errorClave }}</p>
+                <div>
+                  <label for="cla-actual" :class="lbl">Contraseña actual</label>
+                  <input id="cla-actual" v-model="formClave.actual" type="password" autocomplete="current-password" :class="[inp, 'mt-1']">
+                </div>
+                <div>
+                  <label for="cla-nueva" :class="lbl">Nueva contraseña</label>
+                  <input id="cla-nueva" v-model="formClave.nueva" type="password" placeholder="Entre 8 y 72 caracteres" maxlength="72" autocomplete="new-password" :class="[inp, 'mt-1']">
+                </div>
+                <div>
+                  <label for="cla-confirmar" :class="lbl">Confirmar nueva contraseña</label>
+                  <input id="cla-confirmar" v-model="formClave.confirmar" type="password" placeholder="Repite la contraseña" maxlength="72" autocomplete="new-password" :class="[inp, 'mt-1']">
+                </div>
+                <div class="flex justify-end">
+                  <button type="submit" :class="btnP" :disabled="miCuenta.guardandoClave">
+                    {{ miCuenta.guardandoClave ? 'Cambiando…' : 'Cambiar contraseña' }}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div class="flex justify-end border-t border-[#e3e8ee] px-6 py-4">
+            <button type="button" :class="btnS" @click="cerrarMiCuenta">Cerrar</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Restablecer la clave de otro usuario -->
+      <div
+        v-if="modalClaveUsuario.abierta"
+        class="fixed inset-0 z-[70] grid place-items-center bg-[#0f1f24]/60 p-4 font-sans"
+        @keydown.esc="cerrarClaveUsuario"
+      >
+        <div role="dialog" aria-modal="true" aria-label="Restablecer clave" class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+          <div class="flex items-center justify-between border-b border-[#d5dbe6] pb-4">
             <div>
-              <label for="cla-actual" :class="lbl">Contraseña actual</label>
-              <input id="cla-actual" v-model="formClave.actual" type="password" autocomplete="current-password" :class="[inp, 'mt-1']">
+              <h2 class="text-lg font-bold text-[#233E47]">Restablecer clave</h2>
+              <p class="mt-0.5 text-sm text-[#4a5a63]">
+                Nueva contraseña para «{{ modalClaveUsuario.usuario?.nombre }}».
+              </p>
+            </div>
+            <button type="button" aria-label="Cerrar" class="grid h-10 w-10 place-items-center rounded-lg text-[#233E47] hover:bg-[#e4ecf8]" @click="cerrarClaveUsuario">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>
+
+          <form class="mt-4 space-y-4" @submit.prevent="guardarClaveUsuario">
+            <p class="rounded-xl bg-[#fff6d8] px-4 py-3 text-xs text-[#72520b]">
+              El usuario deberá iniciar sesión con esta contraseña. Todas sus sesiones abiertas se cerrarán al guardar.
+            </p>
+            <p v-if="errorClaveUsuario" role="alert" class="rounded-xl bg-[#fbd5d2] px-4 py-3 text-sm font-semibold text-[#8a1c14]">{{ errorClaveUsuario }}</p>
+            <div>
+              <label for="res-clave-nueva" :class="lbl">Nueva contraseña</label>
+              <input id="res-clave-nueva" v-model="modalClaveUsuario.nueva" type="password" placeholder="Entre 8 y 72 caracteres" maxlength="72" autocomplete="new-password" :class="[inp, 'mt-1']">
             </div>
             <div>
-              <label for="cla-nueva" :class="lbl">Nueva contraseña</label>
-              <input id="cla-nueva" v-model="formClave.nueva" type="password" placeholder="Mínimo 8 caracteres" autocomplete="new-password" :class="[inp, 'mt-1']">
-            </div>
-            <div>
-              <label for="cla-confirmar" :class="lbl">Confirmar nueva contraseña</label>
-              <input id="cla-confirmar" v-model="formClave.confirmar" type="password" placeholder="Repite la contraseña" autocomplete="new-password" :class="[inp, 'mt-1']">
+              <label for="res-clave-confirmar" :class="lbl">Confirmar contraseña</label>
+              <input id="res-clave-confirmar" v-model="modalClaveUsuario.confirmar" type="password" placeholder="Repite la contraseña" maxlength="72" autocomplete="new-password" :class="[inp, 'mt-1']">
             </div>
             <div class="flex justify-end gap-3 pt-2">
-              <button type="button" :class="btnS" @click="modalClave = false">Cancelar</button>
-              <button type="submit" :class="btnP">Guardar</button>
+              <button type="button" :class="btnS" :disabled="modalClaveUsuario.guardando" @click="cerrarClaveUsuario">Cancelar</button>
+              <button type="submit" :class="btnP" :disabled="modalClaveUsuario.guardando">
+                {{ modalClaveUsuario.guardando ? 'Guardando…' : 'Restablecer' }}
+              </button>
             </div>
           </form>
         </div>

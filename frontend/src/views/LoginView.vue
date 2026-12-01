@@ -111,7 +111,6 @@ const handleLogin = async () => {
       err instanceof TypeError
         ? 'No se pudo conectar con el servidor. Verifica que la API esté encendida.'
         : err.message || 'No se pudo iniciar sesión'
-    console.error('Error de autenticacion: ', err.message)
   } finally {
     loading.value = false
   }
@@ -170,6 +169,14 @@ const handleLogin = async () => {
             class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
           >
             {{ error }}
+          </p>
+
+          <p
+            v-if="route.query.clave === 'actualizada'"
+            role="status"
+            class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700"
+          >
+            Contraseña actualizada. Ingresa con la nueva clave.
           </p>
 
           <!-- Usuario -->
@@ -286,9 +293,9 @@ const handleLogin = async () => {
 
           <p class="text-center text-[13.5px] leading-relaxed text-[#4a5876]">
             ¿Olvidaste tu contraseña?
-            <a href="#" class="font-bold text-[#2c4a7a] hover:underline"
-              >Contacta al administrador</a
-            >
+            <span aria-disabled="true" class="cursor-not-allowed font-bold text-[#5b6a72]">
+              Contacta al administrador
+            </span>
           </p>
         </form>
       </section>
