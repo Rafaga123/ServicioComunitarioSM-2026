@@ -122,6 +122,28 @@ def test_cierre_de_liceo_marca_egreso(cliente, auth, sesion, datos):
   assert seccion.periodo_lectivo == 2027
 
 
+def test_cierre_sin_repitientes_no_crea_secciones_de_mismo_grado(
+  cliente, auth, datos, sesion
+):
+  respuesta = cliente.post(
+    "/api/gestion/cerrar-anio/liceo",
+    json={"periodo_actual": 2026},
+    headers=auth("admin"),
+  )
+  assert respuesta.status_code == 200, respuesta.text
+  resultado = respuesta.json()
+  assert resultado["estudiantes_retenidos"] == 0
+  assert resultado["secciones_creadas"] == 1
+
+  sesion.expire_all()
+  secciones = sesion.exec(
+    select(Secciones)
+    .join(Grados, Secciones.id_grado == Grados.id)
+    .where(Secciones.periodo_lectivo == 2027)
+  ).all()
+  assert [seccion.grado.numero for seccion in secciones] == [8]
+
+
 @pytest.mark.parametrize(
   ("alias", "ruta"),
   [
@@ -170,6 +192,7 @@ def test_cierre_liceo_retiene_quinto_sin_egresar(cliente, auth, sesion, datos):
   resultado = respuesta.json()
   assert resultado["estudiantes_retenidos"] == 1
   assert resultado["estudiantes_promovidos"] == 1
+  assert resultado["secciones_creadas"] == 2
   assert resultado["egresados"] == 0
 
   sesion.expire_all()
@@ -191,6 +214,7 @@ def test_cierre_escuela_retiene_sexto_sin_cruzar(cliente, auth, sesion, datos):
   resultado = respuesta.json()
   assert resultado["estudiantes_retenidos"] == 1
   assert resultado["estudiantes_promovidos"] == 1
+  assert resultado["secciones_creadas"] == 1
   assert resultado["estudiantes_que_entran_desde_otro_nivel"] == 0
   assert resultado["egresados"] == 0
 
