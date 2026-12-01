@@ -15,7 +15,7 @@
   #define BandejaArgs '"{code:GetDataDir}"'
 #else
   #define BandejaExe '{sys}\WindowsPowerShell\v1.0\powershell.exe'
-  #define BandejaArgs '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\tools\bandeja.ps1"" ""{code:GetDataDir}""'
+  #define BandejaArgs '"-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\tools\bandeja.ps1"" ""{code:GetDataDir}"""'
 #endif
 
 [Setup]

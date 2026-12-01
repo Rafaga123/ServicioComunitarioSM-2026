@@ -1,6 +1,6 @@
 # Handoff: API completa del backend para el Frontend
 
-> Actualizado el 27-11-2026 (`backend-dev`, Fases 1–6 completadas: 49 paths / 86 operaciones; ajustes locales sin push)
+> Actualizado el 30-11-2026 (`backend-dev`: 51 paths / 88 operaciones)
 > Base: `backend/` (FastAPI). URL base: `import.meta.env.VITE_API_URL ?? "http://localhost:8000/api"`
 > Auth: `Authorization: Bearer <JWT>` (Bearer en header, CORS: `allow_origins=["*"]`, `allow_credentials=False`, `expose_headers=["Retry-After"]`). Toda respuesta lleva `Cache-Control: private, no-store`: no guardar respuestas de la API en cachés compartidas ni reutilizar PDFs descargados sin volver a pedirlos al backend.
 > Fechas de entrada: ISO **sin zona horaria**; el backend las normaliza a Caracas (America/Caracas) por su cuenta.

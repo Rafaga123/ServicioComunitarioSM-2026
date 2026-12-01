@@ -2,7 +2,7 @@
 
 API REST para la gestión académica y disciplinaria de una escuela y un liceo. Está construida con **FastAPI + SQLModel + PostgreSQL** y separa la información por nivel educativo (`ESCUELA` / `LICEO`).
 
-> **Estado actual:** Fases 1–6 completadas en `backend-dev`. El backend expone **15 routers**, **47 rutas** y **84 operaciones** documentadas en OpenAPI. No se agregaron rutas: la revocación de JWT y el límite de login se implementaron dentro de `/auth/login`, `/auth/logout` y el CRUD de usuarios. El contrato detallado para el frontend está en [`ENTREGA_FRONTEND.md`](ENTREGA_FRONTEND.md).
+> **Estado actual:** backend en `backend-dev`. Expone **16 routers**, **51 rutas** y **88 operaciones** documentadas en OpenAPI. El contrato detallado para el frontend está en [`ENTREGA_FRONTEND.md`](ENTREGA_FRONTEND.md).
 >
 > **Importante:** no hay Alembic. `create_all()` **no altera** tablas existentes, por eso los `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` y los `CREATE INDEX IF NOT EXISTS` se concentran en `backend/app/core/migraciones.py`. El arranque hace `preparar_extensiones()` → `SQLModel.metadata.create_all()` → `aplicar_migraciones()`. Incluyen `usuarios.version_tokens`, el valor `docentes` del enum, `reportes.id_asignatura` y los índices de claves foráneas (más uno parcial de estudiantes vigentes). Todo es idempotente. Para el resto de cambios de esquema se usa `python -m scripts.cargar_datos_prueba --recrear-tablas`, que hace `drop_all()` antes de cargar y por eso es destructivo.
 
@@ -194,7 +194,7 @@ ServicioComunitarioSM-2026/
 │   │   │   ├── enums.py           # Enums de la API
 │   │   │   ├── schemas.py         # Contratos de entrada/salida
 │   │   │   └── session.py         # Engine, sesión y creación del esquema
-│   │   ├── routers/               # 14 routers (ver sección 6)
+│   │   ├── routers/               # 16 routers (ver sección 6)
 │   │   ├── services/
 │   │   │   ├── cierre.py          # Cierre de año atómico
 │   │   │   └── listados.py        # Generación de PDFs
@@ -425,7 +425,7 @@ Los `422` usan el formato estándar de FastAPI:
 
 ## 6. Endpoints
 
-> Esta sección lista las **84 operaciones** de la API. Los schemas completos, ejemplos y códigos de respuesta están en `/docs` y `/openapi.json`; el contrato de integración está en `ENTREGA_FRONTEND.md`.
+> Esta sección lista las **88 operaciones** de la API. Los schemas completos, ejemplos y códigos de respuesta están en `/docs` y `/openapi.json`; el contrato de integración está en `ENTREGA_FRONTEND.md`.
 
 ### 6.1 Salud
 
@@ -1266,8 +1266,7 @@ El contrato detallado, con bodies, filtros y reglas por entidad, está en
 
 - Revisión final del frontend contra `ENTREGA_FRONTEND.md`.
 - Purgar del historial de Git `backend/scripts/docentes.sql` (confirmado). El histórico `backend/scripts/horarios_liceo_2026.json` no tiene cédulas, pero cualquier purga requiere autorización explícita porque reescribe commits de ambas ramas.
-- Push de `backend-dev` a `origin/backend-dev`: solo con autorización explícita.
-- Documentación de despliegue/empaquetado. La suite de `pytest` ya está centralizada en `backend/tests/` (ver [§ 2.6](#26-pruebas-automatizadas)).
+- Probar el **upgrade** del instalador sobre una instalación existente (la instalación limpia y la desinstalación ya se probaron; ver [`DESPLIEGUE.md`](DESPLIEGUE.md)).
 
 ### 11.2 Limitaciones actuales
 
@@ -1276,7 +1275,7 @@ El contrato detallado, con bodies, filtros y reglas por entidad, está en
 - **No hay refresh token.** El token dura 360 minutos por defecto.
 - **El límite de login es en memoria por proceso.** No sobrevive a reinicios ni es compartido entre workers; en despliegues con balanceador, moverlo a Redis o al gateway. El contador por IP incluye los logins correctos (default `20` por minuto).
 - **No hay endpoint de restauración** de registros dados de baja.
-- **No hay Docker/compose** ni instalador `.exe` todavía.
+- **No hay Docker/compose.** El instalador de Windows (`setup.exe` con Inno Setup) existe y está documentado en [`DESPLIEGUE.md`](DESPLIEGUE.md).
 - La subida de archivos admite imágenes y PDF validados por firma binaria; no hay vista previa ni borrado físico de adjuntos.
 - Las plantillas definitivas de PDF de pases y reportes están pendientes: hoy se usa el formato campo/detalle provisional. No requieren columnas nuevas en la BD.
 - El frontend debe adaptarse a los `403` de la matriz de permisos ya activa y a los contratos nuevos (catálogo de artículos, cierres por nivel, `nivel` en periodos).
