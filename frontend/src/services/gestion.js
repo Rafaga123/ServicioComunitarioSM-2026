@@ -21,6 +21,7 @@ export async function obtenerResumenGestion({ nivel, periodoLectivo } = {}) {
 
   return {
     nivel: data?.nivel ?? null,
+    periodo_lectivo: data?.periodo_lectivo ?? null,
     representantes: aEntero(data?.representantes),
     estudiantes: aEntero(data?.estudiantes),
     secciones: aEntero(data?.secciones),

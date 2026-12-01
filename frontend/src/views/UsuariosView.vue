@@ -147,6 +147,8 @@ const errorForm = ref('')
 const panelRef = ref(null)
 const tituloPanel = computed(() => (panel.modo === 'crear' ? 'Nuevo usuario' : 'Editar usuario'))
 
+const requiereEspecialidad = computed(() => form.rol === 'COORDINADOR')
+
 // La secretaría no lleva área: al cambiar de rol se limpia para no enviar un
 // valor que el backend rechazaría.
 watch(requiereEspecialidad, (requiere) => {
@@ -162,8 +164,6 @@ const formVacio = () => ({
   clave: '',
   confirmar: '',
 })
-
-const requiereEspecialidad = computed(() => form.rol === 'COORDINADOR')
 
 const enfocarPanel = () => {
   nextTick(() => panelRef.value?.querySelector('input, select')?.focus())
