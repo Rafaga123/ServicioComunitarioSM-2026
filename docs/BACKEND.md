@@ -2,11 +2,11 @@
 
 API REST para la gestión académica y disciplinaria de una escuela y un liceo. Está construida con **FastAPI + SQLModel + PostgreSQL** y separa la información por nivel educativo (`ESCUELA` / `LICEO`).
 
-> **Estado actual:** backend en `backend-dev`. Expone **16 routers**, **51 rutas** y **88 operaciones** documentadas en OpenAPI. El contrato detallado para el frontend está en [`ENTREGA_FRONTEND.md`](ENTREGA_FRONTEND.md).
+> **Estado actual:** backend en `backend-dev`. Expone **16 routers**, **51 rutas** y **88 operaciones** documentadas en OpenAPI. El contrato de integración para el frontend está en la sección [§ 6.15](#615-gestión-apigestion) y en la guía [`FRONTEND.md`](FRONTEND.md).
 >
 > **Importante:** no hay Alembic. `create_all()` **no altera** tablas existentes, por eso los `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` y los `CREATE INDEX IF NOT EXISTS` se concentran en `backend/app/core/migraciones.py`. El arranque hace `preparar_extensiones()` → `SQLModel.metadata.create_all()` → `aplicar_migraciones()`. Incluyen `usuarios.version_tokens`, el valor `docentes` del enum, `reportes.id_asignatura` y los índices de claves foráneas (más uno parcial de estudiantes vigentes). Todo es idempotente. Para el resto de cambios de esquema se usa `python -m scripts.cargar_datos_prueba --recrear-tablas`, que hace `drop_all()` antes de cargar y por eso es destructivo.
 
-> Documentación detallada del backend. Resumen en [`../README.md`](../README.md); guía corta en [`FRONTEND.md`](FRONTEND.md); contrato completo en [`ENTREGA_FRONTEND.md`](ENTREGA_FRONTEND.md).
+> Documentación detallada del backend. Resumen en [`../README.md`](../README.md); guía corta en [`FRONTEND.md`](FRONTEND.md).
 
 ---
 
@@ -222,8 +222,7 @@ ServicioComunitarioSM-2026/
 ├── docs/
 │   ├── BACKEND.md                 # Este documento
 │   ├── FRONTEND.md                # Guía corta de conexión y refresco
-│   ├── ENTREGA_FRONTEND.md        # Contrato detallado para el frontend
-│   └── PENDIENTES.md              # Tareas y limitaciones
+│   └── DESPLIEGUE.md              # Instalación y despliegue
 ├── frontend/                      # Vue 3 + Vite (aún sin conectar a la API)
 └── README.md
 ```
@@ -425,7 +424,7 @@ Los `422` usan el formato estándar de FastAPI:
 
 ## 6. Endpoints
 
-> Esta sección lista las **88 operaciones** de la API. Los schemas completos, ejemplos y códigos de respuesta están en `/docs` y `/openapi.json`; el contrato de integración está en `ENTREGA_FRONTEND.md`.
+> Esta sección lista las **88 operaciones** de la API. Los schemas completos, ejemplos y códigos de respuesta están en `/docs` y `/openapi.json`.
 
 ### 6.1 Salud
 
@@ -1255,8 +1254,6 @@ Los artículos los crea la semilla en el arranque. Los PDF de listados se genera
 ## 10. Enlaces para el frontend
 
 La guía corta de conexión y refresco está en [`FRONTEND.md`](FRONTEND.md).
-El contrato detallado, con bodies, filtros y reglas por entidad, está en
-[`ENTREGA_FRONTEND.md`](ENTREGA_FRONTEND.md).
 
 ---
 
@@ -1264,7 +1261,6 @@ El contrato detallado, con bodies, filtros y reglas por entidad, está en
 
 ### 11.1 Entrega y mantenimiento (pendiente)
 
-- Revisión final del frontend contra `ENTREGA_FRONTEND.md`.
 - Purgar del historial de Git `backend/scripts/docentes.sql` (confirmado). El histórico `backend/scripts/horarios_liceo_2026.json` no tiene cédulas, pero cualquier purga requiere autorización explícita porque reescribe commits de ambas ramas.
 - Probar el **upgrade** del instalador sobre una instalación existente (la instalación limpia y la desinstalación ya se probaron; ver [`DESPLIEGUE.md`](DESPLIEGUE.md)).
 

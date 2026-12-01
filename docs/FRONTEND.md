@@ -1,6 +1,6 @@
 # Frontend — guía corta
 
-Esta guía resume cómo conectarse a la API. El contrato completo por entidad (bodies, filtros, códigos y campos de apoyo) está en [`ENTREGA_FRONTEND.md`](ENTREGA_FRONTEND.md). El detalle del backend está en [`BACKEND.md`](BACKEND.md).
+Esta guía resume cómo conectarse a la API. El detalle del backend está en [`BACKEND.md`](BACKEND.md).
 
 ## Conexión
 
