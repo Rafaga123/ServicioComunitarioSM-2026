@@ -27,17 +27,20 @@ MARGEN_IZQUIERDO = 4 * cm
 MARGEN = 3 * cm
 
 # El PNG original mide 455x548 (≈0.83).
-LOGO_ALTO = 2.0 * cm
+LOGO_ALTO = 2.2 * cm
 LOGO_ANCHO = LOGO_ALTO * 455 / 548
 LOGO_X = MARGEN_IZQUIERDO
 LOGO_Y = letter[1] - MARGEN - LOGO_ALTO
 
 # Texto a la derecha del logo, sin salirse del margen derecho de 3 cm.
 COLOR_MEMBRETE = colors.HexColor("#1b2a47")
-MEMBRETE_X = LOGO_X + LOGO_ANCHO + 0.25 * cm
-INSTITUCION_Y = letter[1] - MARGEN - 0.35 * cm
-TITULO_Y = letter[1] - MARGEN - 1.05 * cm
-ESPACIO_MEMBRETE = LOGO_ALTO + 0.35 * cm
+COLOR_SUBTITULO = colors.HexColor("#5f6f81")
+COLOR_LINEA_MEMBRETE = colors.HexColor("#c4ced6")
+MEMBRETE_X = LOGO_X + LOGO_ANCHO + 0.3 * cm
+INSTITUCION_Y = letter[1] - MARGEN - 0.55 * cm
+TITULO_Y = letter[1] - MARGEN - 1.25 * cm
+LINEA_MEMBRETE_Y = letter[1] - MARGEN - LOGO_ALTO - 0.2 * cm
+ESPACIO_MEMBRETE = LOGO_ALTO + 0.55 * cm
 
 # Los estilos se crean una sola vez al importar el módulo: construir un PDF
 # no debería reconstruir la hoja de estilos ni siete `ParagraphStyle`.
@@ -134,17 +137,24 @@ def _membrete(titulo: str):
         mask="auto",
       )
       ancho_texto = letter[0] - MEMBRETE_X - MARGEN
-      canvas.setFillColor(COLOR_MEMBRETE)
 
+      canvas.setFillColor(COLOR_MEMBRETE)
       size_institucion = _tamano_ajustado(
-        INSTITUCION_NOMBRE, "Helvetica-Bold", 10.0, 8.5, ancho_texto
+        INSTITUCION_NOMBRE, "Helvetica-Bold", 12.0, 9.5, ancho_texto
       )
       canvas.setFont("Helvetica-Bold", size_institucion)
       canvas.drawString(MEMBRETE_X, INSTITUCION_Y, INSTITUCION_NOMBRE)
 
-      size_titulo = _tamano_ajustado(titulo, "Helvetica", 9.0, 7.5, ancho_texto)
+      canvas.setFillColor(COLOR_SUBTITULO)
+      size_titulo = _tamano_ajustado(titulo, "Helvetica", 8.8, 7.5, ancho_texto)
       canvas.setFont("Helvetica", size_titulo)
       canvas.drawString(MEMBRETE_X, TITULO_Y, titulo)
+
+      canvas.setStrokeColor(COLOR_LINEA_MEMBRETE)
+      canvas.setLineWidth(0.6)
+      canvas.line(
+        MARGEN_IZQUIERDO, LINEA_MEMBRETE_Y, letter[0] - MARGEN, LINEA_MEMBRETE_Y
+      )
     finally:
       canvas.restoreState()
 
