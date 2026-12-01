@@ -6,6 +6,12 @@
 //   GET  /gestion/periodos/activo?nivel= -> PeticionPeriodoLectivo | null
 //   POST /gestion/cerrar-anio/escuela    -> PeticionCierreAnio
 //   POST /gestion/cerrar-anio/liceo      -> PeticionCierreAnio
+//   Body: { periodo_actual, periodo_siguiente?, estudiantes_retenidos? }
+//
+// `estudiantes_retenidos` son IDs de estudiantes activos del nivel y período
+// que repiten el mismo grado. La sección se resuelve en el backend: reutiliza
+// la misma letra si existe o asigna la sección con menos estudiantes. Viene
+// vacío por defecto, así que el body anterior sigue siendo válido.
 //
 // Ante un 409 (otra solicitud cerró el período) hay que recargar los períodos;
 // no se reintenta automáticamente.
@@ -33,14 +39,27 @@ export const etiquetaPeriodo = (anio) =>
 
 export const periodoActivo = (nivel) => obtenerPeriodoActivo({ nivel })
 
-/** Cierra el nivel indicado con el período activo que se le pasa. */
-export function cerrarAnio(nivel, periodoActual, periodoSiguiente = null) {
+/**
+ * Cierra el nivel indicado con el período activo que se le pasa.
+ *
+ * @param {'ESCUELA'|'LICEO'} nivel
+ * @param {number} periodoActual
+ * @param {object} [opciones]
+ * @param {number|null} [opciones.periodoSiguiente] Por defecto, periodoActual + 1.
+ * @param {number[]} [opciones.estudiantesRetenidos] IDs que repiten el mismo grado.
+ */
+export function cerrarAnio(
+  nivel,
+  periodoActual,
+  { periodoSiguiente = null, estudiantesRetenidos = [] } = {},
+) {
   const ruta = nivel === 'ESCUELA' ? '/gestion/cerrar-anio/escuela' : '/gestion/cerrar-anio/liceo'
   return apiFetch(ruta, {
     method: 'POST',
     body: {
       periodo_actual: Number(periodoActual),
       periodo_siguiente: periodoSiguiente != null ? Number(periodoSiguiente) : null,
+      estudiantes_retenidos: estudiantesRetenidos.map(Number),
     },
     timeout: 60000,
   })
