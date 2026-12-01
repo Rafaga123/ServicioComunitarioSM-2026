@@ -8,6 +8,7 @@ Escuela crea las secciones de 1er Año en Liceo y promueve a los alumnos de
 """
 
 from fastapi import HTTPException
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.models.db import (
@@ -183,7 +184,7 @@ def _crear_secciones_nuevas(
   anio_actual: int,
   anio_siguiente: int,
   ids_retenidos: set[int] | None = None,
-) -> tuple[dict[tuple[int, str], Secciones], int]:
+) -> tuple[dict[tuple[int, str], Secciones], int, list[str]]:
   """Prepara las secciones del año siguiente, reutilizando las que ya existan.
 
   Devuelve el mapa (grado, letra) → sección y cuántas se crearon. En Escuela
@@ -241,14 +242,36 @@ def _crear_secciones_nuevas(
 
   creadas: dict[tuple[int, str], Secciones] = {}
   total_creadas = 0
+  advertencias: list[str] = []
   for numero, letra in sorted(destinos):
     seccion, fue_creada = _obtener_o_crear_seccion(
       session, grados, numero, letra, anio_siguiente
     )
     creadas[(numero, letra)] = seccion
     total_creadas += int(fue_creada)
+    es_respaldo = letra == "U" or not _secciones_originales(
+      session, anio_actual, numero
+    )
+    if fue_creada and es_respaldo:
+      advertencias.append(
+        f"Se creó la sección {numero} '{letra}' de respaldo porque el grado "
+        f"no tenía secciones en {anio_actual}."
+      )
 
-  return creadas, total_creadas
+  return creadas, total_creadas, advertencias
+
+
+def _secciones_originales(session: Session, anio: int, numero: int) -> list[Secciones]:
+  """Devuelve las secciones del grado en el año indicado."""
+  return session.exec(
+    select(Secciones)
+    .join(Grados, Secciones.id_grado == Grados.id)
+    .where(
+      Grados.numero == numero,
+      Secciones.periodo_lectivo == anio,
+      Secciones.fecha_eliminacion.is_(None),
+    )
+  ).all()
 
 
 def _clonar_asignaturas(session: Session, anio_actual: int, anio_siguiente: int) -> int:
@@ -280,31 +303,38 @@ def _seccion_destino_retentivo(
   session: Session,
   secciones_nuevas: dict[tuple[int, str], Secciones],
   seccion: Secciones,
-  anio_actual: int,
-  nivel: NivelEducativo,
 ) -> Secciones:
-  """Retentivo conserva grado; reutiliza una sección del mismo grado en el período nuevo.
+  """Conserva el grado; reutiliza la letra original o rebalancea la carga.
 
   Si la combinación (grado, letra) ya existe en el período destino se reutiliza.
-  Si no, se asigna la sección del mismo grado con menos estudiantes activos; en
-  empate, la primera alfabética para que el resultado sea determinista.
+  Si no, se asigna la sección del mismo grado con menos estudiantes ya ubicados
+  en el destino; en empate, la primera alfabética para que sea determinista.
   """
   clave = (seccion.grado.numero, seccion.letra)
   destino = secciones_nuevas.get(clave)
   if destino is not None:
     return destino
 
-  activos = _estudiantes_activos_periodo(session, anio_actual, nivel)
+  ids = [item.id for item in secciones_nuevas.values() if item.id is not None]
+  cargas = {
+    fila[0]: fila[1]
+    for fila in session.exec(
+      select(Estudiantes.id_seccion, func.count(Estudiantes.id))
+      .where(
+        Estudiantes.id_seccion.in_(ids),
+        Estudiantes.fecha_eliminacion.is_(None),
+        Estudiantes.fecha_egreso.is_(None),
+      )
+      .group_by(Estudiantes.id_seccion)
+    ).all()
+  }
   candidatas = sorted(
     (
       (letra, destino)
       for (numero, letra), destino in secciones_nuevas.items()
       if numero == seccion.grado.numero
     ),
-    key=lambda item: (
-      sum(1 for estudiante in activos if estudiante.id_seccion == item[1].id),
-      item[0],
-    ),
+    key=lambda item: (cargas.get(item[1].id, 0), item[0]),
   )
   if not candidatas:
     raise HTTPException(
@@ -328,25 +358,25 @@ def _traspasar_estudiantes(
   retenidos = 0
   ids_retenidos = ids_retenidos or set()
 
-  for estudiante in _estudiantes_activos_periodo(session, anio_actual, nivel):
-    seccion = estudiante.seccion
-    grado = seccion.grado
+  estudiantes = _estudiantes_activos_periodo(session, anio_actual, nivel)
 
+  # Primero se ubica a quienes promueven o egresan; así las cargas de las
+  # secciones destino ya están listas cuando se rebalancea a los repitientes.
+  for estudiante in estudiantes:
     if estudiante.id in ids_retenidos:
-      # El repitiente conserva grado; se reutiliza o rebalancea la sección.
-      nueva_seccion = _seccion_destino_retentivo(
-        session, secciones_nuevas, seccion, anio_actual, nivel
-      )
-      estudiante.id_seccion = nueva_seccion.id
-      retenidos += 1
       continue
 
+    seccion = estudiante.seccion
+    grado = seccion.grado
     if grado.numero == GRADOS_PROMOVIDOS_MAX:  # 5to Año -> egreso
       estudiante.fecha_egreso = ahora_caracas()
       egresados += 1
       continue
 
-    nueva_seccion = secciones_nuevas.get((grado.numero + 1, seccion.letra))
+    destino_numero = grado.numero + 1
+    if nivel == NivelEducativo.escuela and grado.numero == GRADO_FIN_ESCUELA:
+      destino_numero = GRADO_INICIO_LICEO
+    nueva_seccion = secciones_nuevas.get((destino_numero, seccion.letra))
     if nueva_seccion is None:
       raise HTTPException(
         status_code=500,
@@ -356,6 +386,16 @@ def _traspasar_estudiantes(
       cruzados += 1
     estudiante.id_seccion = nueva_seccion.id
     promovidos += 1
+
+  for estudiante in estudiantes:
+    if estudiante.id not in ids_retenidos:
+      continue
+    seccion = estudiante.seccion
+    # La sección original se conserva si existe; si no, se elige por menor carga.
+    nueva_seccion = _seccion_destino_retentivo(session, secciones_nuevas, seccion)
+    estudiante.id_seccion = nueva_seccion.id
+    retenidos += 1
+    session.flush()
 
   return promovidos, egresados, cruzados, retenidos
 
@@ -396,7 +436,7 @@ def cerrar_anio(
   try:
     _validar_estudiantes_retenidos(session, ids_retenidos, pa.anio, nivel)
     ps = _obtener_o_crear_periodo_siguiente(session, nivel, anio_siguiente)
-    secciones_nuevas, secciones_creadas = _crear_secciones_nuevas(
+    secciones_nuevas, secciones_creadas, advertencias = _crear_secciones_nuevas(
       session, nivel, pa.anio, ps.anio, ids_retenidos
     )
     promovidos, egresados, cruzados, retenidos = _traspasar_estudiantes(
@@ -445,7 +485,7 @@ def cerrar_anio(
       secciones_creadas=secciones_creadas,
       asignaturas_creadas=asignaturas_creadas,
       estudiantes_que_entran_desde_otro_nivel=cruzados,
-      advertencias=[],
+      advertencias=advertencias,
     )
 
   except Exception:

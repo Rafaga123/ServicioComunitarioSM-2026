@@ -2,7 +2,7 @@
 
 API REST para la gestión académica y disciplinaria de una escuela y un liceo. Está construida con **FastAPI + SQLModel + PostgreSQL** y separa la información por nivel educativo (`ESCUELA` / `LICEO`).
 
-> **Estado actual:** backend en `backend-dev`. Expone **16 routers**, **51 rutas** y **88 operaciones** documentadas en OpenAPI. El contrato de integración para el frontend está en la sección [§ 6.15](#615-gestión-apigestion) y en la guía [`FRONTEND.md`](FRONTEND.md).
+> **Estado actual:** backend en `backend-dev`. Expone **16 routers**, **52 rutas** y **89 operaciones** documentadas en OpenAPI. El contrato de integración para el frontend está en la sección [§ 6.15](#615-gestión-apigestion) y en la guía [`FRONTEND.md`](FRONTEND.md).
 >
 > **Importante:** no hay Alembic. `create_all()` **no altera** tablas existentes, por eso los `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` y los `CREATE INDEX IF NOT EXISTS` se concentran en `backend/app/core/migraciones.py`. El arranque hace `preparar_extensiones()` → `SQLModel.metadata.create_all()` → `aplicar_migraciones()`. Incluyen `usuarios.version_tokens`, el valor `docentes` del enum, `reportes.id_asignatura` y los índices de claves foráneas (más uno parcial de estudiantes vigentes). Todo es idempotente. Para el resto de cambios de esquema se usa `python -m scripts.cargar_datos_prueba --recrear-tablas`, que hace `drop_all()` antes de cargar y por eso es destructivo.
 
@@ -424,7 +424,7 @@ Los `422` usan el formato estándar de FastAPI:
 
 ## 6. Endpoints
 
-> Esta sección lista las **88 operaciones** de la API. Los schemas completos, ejemplos y códigos de respuesta están en `/docs` y `/openapi.json`.
+> Esta sección lista las **89 operaciones** de la API. Los schemas completos, ejemplos y códigos de respuesta están en `/docs` y `/openapi.json`.
 
 ### 6.1 Salud
 
@@ -462,6 +462,7 @@ Ejemplo de respuesta de `/api/auth/me`:
 | PUT | `/api/usuarios/{usuario_id}` | Admin | Actualiza `nombre`, `rol`, `nivel` y/o `clave`. No aplica al administrador (se gestiona por transferencia) |
 | DELETE | `/api/usuarios/{usuario_id}` | Admin | Baja lógica. No permite dar de baja al administrador. Devuelve `204` |
 | PUT | `/api/usuarios/me/clave` | Autenticado | Cambia la clave propia. Body: `clave_actual`, `clave_nueva`. Devuelve `204` |
+| PUT | `/api/usuarios/me/datos` | Autenticado | Actualiza solo el `nombre` propio (`1–100` caracteres, con `strip()`). Único entre activos, `400` si repite. Devuelve `PeticionUsuario`; no cambia rol, nivel, especialidad ni `version_tokens` |
 | POST | `/api/usuarios/{usuario_id}/transferir-admin` | Admin | Transfiere el rol de administrador y da de baja al administrador actual |
 
 Crear usuario:
@@ -827,7 +828,7 @@ Acceso: solo coordinadores (`403` para administrador y secretaría, según la ma
 
 Igual que en pases, `archivo_url` **no se acepta** en POST/PUT.
 
-El PDF de `GET /api/reportes/{reporte_id}/pdf` usa el mismo formato campo/detalle provisional que el de pases (membrete y estilos de los listados). Cada generación registra auditoría `REPORTES` / `GENERAR`.
+El PDF de `GET /api/reportes/{reporte_id}/pdf` usa el mismo formato campo/detalle provisional que el de pases (membrete y estilos de los listados). El título es `REPORTE CONDUCTUAL` o `REPORTE ACADÉMICO` según la categoría. El bloque `DERECHO A LA DEFENSA` (con la cita `Art. 88, LOPNNA`) y el texto registrado en `defensa` aparecen en ambos; `FUNDAMENTO REGLAMENTARIO` solo en conductuales. Cada generación registra auditoría `REPORTES` / `GENERAR`.
 
 Crear reporte:
 
@@ -944,6 +945,7 @@ El cierre es **independiente por nivel**: hay dos rutas y cada una solo afecta a
 - El bloqueo es solo del nivel en cierre: cerrar Escuela no impide seguir operando en Liceo ni viceversa. La validación de retenidos ocurre dentro de esa misma transacción, antes de crear el período siguiente, con lo que un ID inválido no deja cambios parciales.
 - Cerrar Escuela crea/reutiliza las secciones de 1er Año de Liceo para el año siguiente (y su periodo, inactivo) y cuenta esos alumnos en `estudiantes_que_entran_desde_otro_nivel`. Los retenidos siguen en su grado dentro de Escuela y no se cuentan en ese indicador. Cerrar Liceo clona las asignaturas del año siguiente y marca `fecha_egreso` en 5to Año (solo lectura en la API normal; esos alumnos no se traspasan dos veces): los retenidos de 5to conservan `fecha_egreso` vacía.
 - Solo se crean las secciones requeridas por el cierre: promociones hacia grado+1, retenciones (que conservan grado y letra, o se reasignan a la sección del mismo grado con menos estudiantes si la letra original no existe) y cruces Escuela→Liceo. Nunca se crean secciones de mismo grado sin motivo (por ejemplo, cuando no hay repitientes que conservar). `secciones_creadas` cuenta solo las creadas, sin docentes titulares. Cada sección se crea una sola vez aunque ambos niveles cierren en distinto orden.
+- Los promovidos y egresados se ubican antes que los repitientes para que el rebalanceo vea la carga final de cada sección destino. Cuando se crea una sección de respaldo (letra `U` o grado sin secciones propias), se agrega un aviso a `advertencias`.
 
 ### 6.16 Listados (`/api/listados`)
 

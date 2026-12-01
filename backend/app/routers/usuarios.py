@@ -19,6 +19,7 @@ from app.models.enums import (
   RolesUsuario,
 )
 from app.models.schemas import (
+  ActualizarMisDatos,
   ActualizarUsuario,
   CambiarClave,
   CrearUsuario,
@@ -182,6 +183,46 @@ def cambiar_clave(
   )
 
   session.commit()
+
+
+@router.put("/me/datos", response_model=PeticionUsuario)
+def actualizar_mis_datos(
+  datos_in: ActualizarMisDatos,
+  session: Session = Depends(get_session),
+  usuario_actual: Usuarios = Depends(obtener_usuario_actual),
+):
+  """Actualiza solo el nombre de la propia cuenta, sin cerrar sesiones."""
+  if datos_in.nombre == usuario_actual.nombre:
+    return usuario_actual
+
+  existe = filtro_activos(
+    select(Usuarios).where(
+      Usuarios.nombre == datos_in.nombre,
+      Usuarios.id != usuario_actual.id,
+    ),
+    Usuarios,
+  )
+  if session.exec(existe).first():
+    raise HTTPException(
+      status_code=status.HTTP_400_BAD_REQUEST,
+      detail="Ya existe un usuario con ese nombre",
+    )
+
+  usuario_actual.nombre = datos_in.nombre
+  session.add(usuario_actual)
+  session.flush()
+
+  registrar_auditoria(
+    session,
+    usuario_actual.id,
+    ModuloAuditoria.usuarios,
+    "ACTUALIZAR",
+    f"El usuario actualizó su nombre a '{usuario_actual.nombre}'.",
+  )
+
+  session.commit()
+  session.refresh(usuario_actual)
+  return usuario_actual
 
 
 @router.get("/{usuario_id}", response_model=PeticionUsuario)
