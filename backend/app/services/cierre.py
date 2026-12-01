@@ -84,21 +84,6 @@ def _grados_por_numero(session: Session) -> dict[int, Grados]:
   }
 
 
-def _secciones_activas(
-  session: Session, anio: int, nivel: NivelEducativo
-) -> list[Secciones]:
-  return session.exec(
-    select(Secciones)
-    .join(Grados, Secciones.id_grado == Grados.id)
-    .where(
-      Secciones.periodo_lectivo == anio,
-      Secciones.fecha_eliminacion.is_(None),
-      Grados.nivel == nivel,
-    )
-    .order_by(Secciones.id)
-  ).all()
-
-
 def _estudiantes_activos_periodo(
   session: Session, anio: int, nivel: NivelEducativo
 ) -> list[Estudiantes]:
@@ -197,32 +182,33 @@ def _crear_secciones_nuevas(
   nivel: NivelEducativo,
   anio_actual: int,
   anio_siguiente: int,
+  ids_retenidos: set[int] | None = None,
 ) -> tuple[dict[tuple[int, str], Secciones], int]:
   """Prepara las secciones del año siguiente, reutilizando las que ya existan.
 
   Devuelve el mapa (grado, letra) → sección y cuántas se crearon. En Escuela
-  también se crean/reutilizan las secciones de 1er Año de Liceo.
+  también se crean/reutilizan las secciones de 1er Año de Liceo. Solo se crean
+  los destinos requeridos por el cierre (promociones, retenciones o cruces a
+  otro nivel); nunca se crean secciones de mismo grado sin motivo.
   """
   grados = _grados_por_numero(session)
-  combinaciones = {
-    (seccion.grado.numero, seccion.letra)
-    for seccion in _secciones_activas(session, anio_actual, nivel)
-  }
+  ids_retenidos = set(ids_retenidos or set())
 
-  ultimo_grado = (
-    GRADO_FIN_ESCUELA if nivel == NivelEducativo.escuela else GRADOS_PROMOVIDOS_MAX
-  )
-  destinos = set(combinaciones)
-  destinos.update(
-    (numero + 1, letra) for numero, letra in combinaciones if numero < ultimo_grado
-  )
-  if nivel == NivelEducativo.escuela:
-    # 6to Grado → 1er Año en Liceo, con el mismo año lectivo destino.
-    destinos.update(
-      (GRADO_INICIO_LICEO, letra)
-      for numero, letra in combinaciones
-      if numero == GRADO_FIN_ESCUELA
-    )
+  destinos: set[tuple[int, str]] = set()
+  for estudiante in _estudiantes_activos_periodo(session, anio_actual, nivel):
+    seccion = estudiante.seccion
+    grado = seccion.grado
+    if estudiante.id in ids_retenidos:
+      # El repitiente conserva grado y letra en el período siguiente.
+      destinos.add((grado.numero, seccion.letra))
+      continue
+    if grado.numero == GRADOS_PROMOVIDOS_MAX:  # 5to Año -> egreso
+      continue
+    destino_numero = grado.numero + 1
+    if nivel == NivelEducativo.escuela and grado.numero == GRADO_FIN_ESCUELA:
+      # 6to Grado → 1er Año en Liceo, con el mismo año lectivo destino.
+      destino_numero = GRADO_INICIO_LICEO
+    destinos.add((destino_numero, seccion.letra))
 
   faltantes = sorted({numero for numero, _ in destinos} - grados.keys())
   if faltantes:
@@ -232,7 +218,7 @@ def _crear_secciones_nuevas(
     )
 
   if nivel == NivelEducativo.escuela and any(
-    numero == GRADO_FIN_ESCUELA for numero, _ in combinaciones
+    numero == GRADO_INICIO_LICEO for numero, _ in destinos
   ):
     # Asegura el periodo de Liceo aunque ese nivel cierre después.
     periodo_liceo = session.exec(
@@ -291,26 +277,34 @@ def _clonar_asignaturas(session: Session, anio_actual: int, anio_siguiente: int)
 
 
 def _seccion_destino_retentivo(
+  session: Session,
   secciones_nuevas: dict[tuple[int, str], Secciones],
   seccion: Secciones,
+  anio_actual: int,
+  nivel: NivelEducativo,
 ) -> Secciones:
-  """Retentivo conserva grado; la letra se remapea a la sección disponible.
+  """Retentivo conserva grado; reutiliza una sección del mismo grado en el período nuevo.
 
-  Si la combinación (grado, letra) del repitiente ya existe en el período
-  destino se reutiliza. Si no, se asigna la única sección disponible del grado
-  o, si hay varias, la primera disponible según la regla acordada.
+  Si la combinación (grado, letra) ya existe en el período destino se reutiliza.
+  Si no, se asigna la sección del mismo grado con menos estudiantes activos; en
+  empate, la primera alfabética para que el resultado sea determinista.
   """
   clave = (seccion.grado.numero, seccion.letra)
-  if clave in secciones_nuevas:
-    return secciones_nuevas[clave]
+  destino = secciones_nuevas.get(clave)
+  if destino is not None:
+    return destino
 
+  activos = _estudiantes_activos_periodo(session, anio_actual, nivel)
   candidatas = sorted(
     (
       (letra, destino)
       for (numero, letra), destino in secciones_nuevas.items()
       if numero == seccion.grado.numero
     ),
-    key=lambda item: item[0],
+    key=lambda item: (
+      sum(1 for estudiante in activos if estudiante.id_seccion == item[1].id),
+      item[0],
+    ),
   )
   if not candidatas:
     raise HTTPException(
@@ -339,8 +333,10 @@ def _traspasar_estudiantes(
     grado = seccion.grado
 
     if estudiante.id in ids_retenidos:
-      # El repitiente conserva grado; la letra se remapea a la sección disponible.
-      nueva_seccion = _seccion_destino_retentivo(secciones_nuevas, seccion)
+      # El repitiente conserva grado; se reutiliza o rebalancea la sección.
+      nueva_seccion = _seccion_destino_retentivo(
+        session, secciones_nuevas, seccion, anio_actual, nivel
+      )
       estudiante.id_seccion = nueva_seccion.id
       retenidos += 1
       continue
@@ -401,7 +397,7 @@ def cerrar_anio(
     _validar_estudiantes_retenidos(session, ids_retenidos, pa.anio, nivel)
     ps = _obtener_o_crear_periodo_siguiente(session, nivel, anio_siguiente)
     secciones_nuevas, secciones_creadas = _crear_secciones_nuevas(
-      session, nivel, pa.anio, ps.anio
+      session, nivel, pa.anio, ps.anio, ids_retenidos
     )
     promovidos, egresados, cruzados, retenidos = _traspasar_estudiantes(
       session, nivel, pa.anio, secciones_nuevas, ids_retenidos

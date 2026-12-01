@@ -316,8 +316,8 @@ Errores (los códigos de negocio están declarados en OpenAPI; `422` es la valid
 
 Efectos (orden):
 1. **No se generan PDFs**: `documentos_generados` siempre es `0`. No hay modal de resumen posterior al cierre; los PDFs se piden bajo demanda desde `/api/listados`.
-2. Traspaso de estudiantes activos del nivel: 6to Grado → 1er Año de Liceo (en el cierre de Escuela); grados intermedios → siguiente grado; 5to Año → egreso (`fecha_egreso`, en el cierre de Liceo). Los `estudiantes_retenidos` se tratan antes: conservan grado y letra en el año nuevo, sin `fecha_egreso`, y no suman a `estudiantes_promovidos`, `egresados` ni `estudiantes_que_entran_desde_otro_nivel`.
-3. Crea/reutiliza las combinaciones grado+letra del año siguiente y las de grado+1 hacia las que se promueve (`secciones_creadas` cuenta solo las creadas), sin titulares. Si el otro nivel ya cerró, sus secciones se reutilizan en vez de duplicarse, en cualquier orden.
+2. Traspaso de estudiantes activos del nivel: 6to Grado → 1er Año de Liceo (en el cierre de Escuela); grados intermedios → siguiente grado; 5to Año → egreso (`fecha_egreso`, en el cierre de Liceo). Los `estudiantes_retenidos` se tratan antes: conservan su grado (y letra cuando existe) en el año nuevo, sin `fecha_egreso`, y no suman a `estudiantes_promovidos`, `egresados` ni `estudiantes_que_entran_desde_otro_nivel`.
+3. Crea/reutiliza solo las secciones requeridas por el cierre (promociones, retenciones o cruces), sin crear secciones de mismo grado sin motivo (`secciones_creadas` cuenta solo las creadas), sin titulares. Si el otro nivel ya cerró, sus secciones se reutilizan en vez de duplicarse, en cualquier orden.
 4. Cierra el periodo del nivel y activa el siguiente **solo de ese nivel**. El otro nivel sigue operando normalmente.
 5. El cierre de Escuela también crea el periodo de Liceo del año siguiente (inactivo) si falta; el de Liceo clona las asignaturas del año siguiente.
 
