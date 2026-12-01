@@ -290,6 +290,36 @@ def _clonar_asignaturas(session: Session, anio_actual: int, anio_siguiente: int)
   return len(asignaturas)
 
 
+def _seccion_destino_retentivo(
+  secciones_nuevas: dict[tuple[int, str], Secciones],
+  seccion: Secciones,
+) -> Secciones:
+  """Retentivo conserva grado; la letra se remapea a la sección disponible.
+
+  Si la combinación (grado, letra) del repitiente ya existe en el período
+  destino se reutiliza. Si no, se asigna la única sección disponible del grado
+  o, si hay varias, la primera disponible según la regla acordada.
+  """
+  clave = (seccion.grado.numero, seccion.letra)
+  if clave in secciones_nuevas:
+    return secciones_nuevas[clave]
+
+  candidatas = sorted(
+    (
+      (letra, destino)
+      for (numero, letra), destino in secciones_nuevas.items()
+      if numero == seccion.grado.numero
+    ),
+    key=lambda item: item[0],
+  )
+  if not candidatas:
+    raise HTTPException(
+      status_code=500,
+      detail="No se encontró la sección destino para retener un estudiante",
+    )
+  return candidatas[0][1]
+
+
 def _traspasar_estudiantes(
   session: Session,
   nivel: NivelEducativo,
@@ -309,13 +339,8 @@ def _traspasar_estudiantes(
     grado = seccion.grado
 
     if estudiante.id in ids_retenidos:
-      # El repitiente conserva grado y letra en el período siguiente.
-      nueva_seccion = secciones_nuevas.get((grado.numero, seccion.letra))
-      if nueva_seccion is None:
-        raise HTTPException(
-          status_code=500,
-          detail="No se encontró la sección destino para retener un estudiante",
-        )
+      # El repitiente conserva grado; la letra se remapea a la sección disponible.
+      nueva_seccion = _seccion_destino_retentivo(secciones_nuevas, seccion)
       estudiante.id_seccion = nueva_seccion.id
       retenidos += 1
       continue

@@ -19,7 +19,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -462,7 +462,8 @@ def leer_filas_xls(ruta: Path) -> tuple[list[dict[str, str]], str, str]:
       ]
       texto_plano = "\n".join(" ".join(f) for f in filas[:15])
       return _filas_a_registros(filas), "XLSX", texto_plano
-    except Exception as e:
+    # openpyxl es opcional y un XLSX corrupto no debe detener la importación.
+    except Exception as e:  # noqa: BLE001
       return [], f"XLSX (instala openpyxl o usa el .xls original: {e})", ""
 
   if raw.startswith(b"\xd0\xcf\x11\xe0"):
@@ -476,7 +477,8 @@ def leer_filas_xls(ruta: Path) -> tuple[list[dict[str, str]], str, str]:
       ]
       texto_plano = "\n".join(" ".join(f) for f in filas[:15])
       return _filas_a_registros(filas), "BIFF8", texto_plano
-    except Exception as e:
+    # xlrd es opcional y un BIFF8 corrupto no debe detener la importación.
+    except Exception as e:  # noqa: BLE001
       return [], f"BIFF8 binario (instala xlrd o usa el .xls original: {e})", ""
 
   texto = decodificar_bytes(raw)
@@ -917,7 +919,7 @@ def extraer_academico(
 def _encabezado_sql(titulo: str, total: int) -> list[str]:
   return [
     f"-- {titulo} (generado por scripts/excel.py)",
-    f"-- Generado el {datetime.now(timezone.utc).astimezone():%d-%m-%Y %H:%M} | {total} registros",
+    f"-- Generado el {datetime.now(UTC).astimezone():%d-%m-%Y %H:%M} | {total} registros",
     "-- Script idempotente: puede re-ejecutarse sin duplicar registros activos.",
     "",
     "SET client_encoding = 'UTF8';",
@@ -1109,7 +1111,7 @@ def construir_json(
     for num in sorted({s.grado_numero for s in secciones})
   ]
   payload = {
-    "generado_en": datetime.now(timezone.utc).isoformat(),
+    "generado_en": datetime.now(UTC).isoformat(),
     "orden_dependencias": [
       "docentes",
       "grados",
@@ -1141,7 +1143,7 @@ def construir_json(
 # Programa principal
 # ---------------------------------------------------------------------------
 def main() -> None:
-  now = datetime.now(timezone.utc).astimezone()
+  now = datetime.now(UTC).astimezone()
   periodo_actual = now.year if now.month >= 8 else now.year - 1
 
   ap = argparse.ArgumentParser(

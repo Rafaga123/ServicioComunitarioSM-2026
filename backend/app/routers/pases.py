@@ -43,7 +43,7 @@ from app.models.schemas import (
 from app.models.session import get_session
 from app.utils.auditoria import registrar_auditoria
 from app.utils.nombres import nombre_completo
-from app.utils.pdf import construir_pdf_registro
+from app.utils.pdf import construir_pdf_pase
 from app.utils.periodos import periodo_lectivo_efectivo
 from app.utils.security import (
   requerir_pases,
@@ -172,6 +172,19 @@ def _contar_pases_mes(
   if excluir_id is not None:
     consulta = consulta.where(Pases.id != excluir_id)
 
+  return session.exec(consulta).one()
+
+
+def _contar_pases_estudiante(session: Session, id_estudiante: int) -> int:
+  """Cuenta los pases activos del estudiante, incluido el actual."""
+  consulta = (
+    select(func.count())
+    .select_from(Pases)
+    .where(
+      Pases.id_estudiante == id_estudiante,
+      Pases.fecha_eliminacion.is_(None),
+    )
+  )
   return session.exec(consulta).one()
 
 
@@ -306,33 +319,17 @@ def exportar_pase_pdf(
   session: Session = Depends(get_session),
   usuario_actual: Usuarios = Depends(requerir_pases),
 ):
-  """Genera un PDF básico del pase; el diseño definitivo se ajustará después."""
+  """Genera el PDF del pase con el recuento de pases del estudiante."""
   pase = _obtener_pase_activo(session, pase_id)
   validar_acceso_nivel(usuario_actual, _nivel_estudiante(pase.estudiante))
   dto = _pase_dto(pase)
   seccion = pase.estudiante.seccion
 
-  pdf = construir_pdf_registro(
-    f"Pase disciplinario #{dto.id}",
-    [
-      ("N.º", dto.id),
-      ("Fecha y hora", dto.fecha),
-      ("Tipo", dto.tipo),
-      ("Motivo", dto.motivo),
-      ("Estudiante", dto.estudiante),
-      ("Cédula", dto.cedula_estudiantil),
-      ("Nivel", dto.nivel),
-      ("Grado y sección", f"{seccion.grado.nombre} {seccion.letra}"),
-      ("Período lectivo", dto.periodo_lectivo),
-      ("Docente", dto.docente),
-      ("Asignatura", dto.asignatura),
-      ("Autorizador", dto.autorizador),
-      ("Registrado por", dto.usuario),
-    ],
-    nivel=dto.nivel.value if dto.nivel else None,
+  pdf = construir_pdf_pase(
+    dto,
+    total_pases=_contar_pases_estudiante(session, dto.id_estudiante),
     grado=seccion.grado.nombre,
     seccion=seccion.letra,
-    periodo_lectivo=str(dto.periodo_lectivo) if dto.periodo_lectivo else None,
   )
 
   registrar_auditoria(

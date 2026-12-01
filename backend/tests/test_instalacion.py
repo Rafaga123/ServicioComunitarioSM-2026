@@ -11,10 +11,10 @@ import pytest
 RAIZ_BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ_BACKEND / "installer" / "tools"))
 
-import configurar_instalacion as configurador  # noqa: E402
-from app import main as main_modulo  # noqa: E402
-from app import servicio  # noqa: E402
+import configurar_instalacion as configurador
 
+from app import main as main_modulo
+from app import servicio
 
 CONFIG_BASE = {
   "app_db_user": "servicio_sm",

@@ -202,6 +202,43 @@ def test_cierre_escuela_retiene_sexto_sin_cruzar(cliente, auth, sesion, datos):
   assert grado.nivel == NivelEducativo.escuela
 
 
+def test_cierre_retencion_asigna_seccion_unica_disponible_del_grado(
+  cliente, auth, sesion, datos
+):
+  """La retención conserva el grado y asigna la única sección disponible del destino."""
+  retenido_id = datos.estudiantes["escuela_5a"].id
+  respuesta = cliente.post(
+    "/api/gestion/cerrar-anio/escuela",
+    json={"periodo_actual": 2026, "estudiantes_retenidos": [retenido_id]},
+    headers=auth("admin"),
+  )
+  assert respuesta.status_code == 200, respuesta.text
+  sesion.expire_all()
+  retenido, seccion, grado = _estudiante_con_grado(sesion, retenido_id)
+  assert retenido.fecha_egreso is None
+  assert seccion.periodo_lectivo == 2027
+  assert grado.numero == 5
+  assert grado.nivel == NivelEducativo.escuela
+
+
+def test_cierre_retencion_remapea_seccion_cuando_el_destino_no_tiene_la_original(
+  cliente, auth, sesion, datos
+):
+  """La retención se asigna a la sección disponible cuando el destino no tiene la original."""
+  retenido_id = datos.estudiantes["liceo_7a"].id
+  respuesta = cliente.post(
+    "/api/gestion/cerrar-anio/liceo",
+    json={"periodo_actual": 2026, "estudiantes_retenidos": [retenido_id]},
+    headers=auth("admin"),
+  )
+  assert respuesta.status_code == 200, respuesta.text
+  sesion.expire_all()
+  retenido, seccion, grado = _estudiante_con_grado(sesion, retenido_id)
+  assert retenido.fecha_egreso is None
+  assert seccion.periodo_lectivo == 2027
+  assert grado.numero == 7
+
+
 def test_cierre_escuela_mixto_cuenta_retenidos_y_cruces(cliente, auth, sesion, datos):
   extra = soporte.crear_estudiante(
     sesion, datos.secciones["escuela_6a"], "V-2001", "Extra"

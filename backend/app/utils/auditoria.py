@@ -6,7 +6,7 @@ from app.models.db import Auditorias
 from app.models.enums import ModuloAuditoria
 from app.utils.texto import texto_legible
 
-__all__ = ["registrar_auditoria", "normalizar_auditorias_existentes", "texto_legible"]
+__all__ = ["normalizar_auditorias_existentes", "registrar_auditoria", "texto_legible"]
 
 
 def registrar_auditoria(

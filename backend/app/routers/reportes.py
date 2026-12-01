@@ -49,7 +49,7 @@ from app.models.schemas import (
 from app.models.session import get_session
 from app.utils.auditoria import registrar_auditoria
 from app.utils.nombres import nombre_completo
-from app.utils.pdf import construir_pdf_registro
+from app.utils.pdf import construir_pdf_reporte
 from app.utils.periodos import periodo_lectivo_efectivo
 from app.utils.security import (
   requerir_reportes,
@@ -310,43 +310,16 @@ def exportar_reporte_pdf(
   session: Session = Depends(get_session),
   usuario_actual: Usuarios = Depends(requerir_reportes),
 ):
-  """Genera un PDF básico del reporte; el diseño definitivo se ajustará después."""
+  """Genera el resumen disciplinario del reporte para coordinación."""
   reporte = _obtener_reporte_activo(session, reporte_id)
   validar_acceso_nivel(usuario_actual, _nivel_estudiante(reporte.estudiante))
   dto = _reporte_dto(reporte)
   seccion = reporte.estudiante.seccion
 
-  pdf = construir_pdf_registro(
-    f"Reporte de incidencia #{dto.id}",
-    [
-      ("N.º", dto.id),
-      ("Fecha y hora", dto.fecha),
-      ("Estudiante", dto.estudiante),
-      ("Cédula", dto.cedula_estudiantil),
-      ("Nivel", dto.nivel),
-      ("Grado y sección", f"{seccion.grado.nombre} {seccion.letra}"),
-      ("Período lectivo", dto.periodo_lectivo),
-      ("Categoría", dto.categoria),
-      ("Gravedad", dto.nivel_gravedad),
-      ("Reglamento", dto.reglamento.value if dto.reglamento else "—"),
-      (
-        "Artículo",
-        (
-          f"{dto.articulo_numero} — {dto.articulo_texto}"
-          if dto.articulo_numero
-          else "—"
-        ),
-      ),
-      ("Docente", dto.docente),
-      ("Asignatura", dto.asignatura),
-      ("Incidencia", dto.incidencia),
-      ("Derecho a la defensa", dto.defensa),
-      ("Registrado por", dto.usuario),
-    ],
-    nivel=dto.nivel.value if dto.nivel else None,
+  pdf = construir_pdf_reporte(
+    dto,
     grado=seccion.grado.nombre,
     seccion=seccion.letra,
-    periodo_lectivo=str(dto.periodo_lectivo) if dto.periodo_lectivo else None,
   )
 
   registrar_auditoria(
