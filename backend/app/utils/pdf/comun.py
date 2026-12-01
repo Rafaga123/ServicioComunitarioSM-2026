@@ -1,4 +1,9 @@
-"""Generación de PDFs de listados institucionales (ReportLab)."""
+"""Núcleo compartido de los PDFs institucionales (ReportLab).
+
+Aquí viven los márgenes, el membrete, los estilos base y los helpers de
+construcción. Cada documento (listados, horarios, pases y reportes) define su
+diseño en su propio módulo y reutiliza este núcleo.
+"""
 
 from datetime import datetime
 from enum import Enum
@@ -13,12 +18,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase.pdfmetrics import stringWidth
-from reportlab.platypus import (
-  Paragraph,
-  SimpleDocTemplate,
-  Spacer,
-  Table,
-)
+from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate
 
 from app.core.config import INSTITUCION_NOMBRE, LOGO_PATH
 
@@ -36,6 +36,7 @@ LOGO_Y = letter[1] - MARGEN - LOGO_ALTO
 COLOR_MEMBRETE = colors.HexColor("#1b2a47")
 COLOR_SUBTITULO = colors.HexColor("#5f6f81")
 COLOR_LINEA_MEMBRETE = colors.HexColor("#c4ced6")
+COLOR_DESTACADO = colors.HexColor("#f2ead8")
 MEMBRETE_X = LOGO_X + LOGO_ANCHO + 0.3 * cm
 INSTITUCION_Y = letter[1] - MARGEN - 0.55 * cm
 TITULO_Y = letter[1] - MARGEN - 1.25 * cm
@@ -43,7 +44,7 @@ LINEA_MEMBRETE_Y = letter[1] - MARGEN - LOGO_ALTO - 0.2 * cm
 ESPACIO_MEMBRETE = LOGO_ALTO + 0.55 * cm
 
 # Los estilos se crean una sola vez al importar el módulo: construir un PDF
-# no debería reconstruir la hoja de estilos ni siete `ParagraphStyle`.
+# no debería reconstruir la hoja de estilos ni los ParagraphStyle.
 _ESTILOS_BASE = getSampleStyleSheet()
 
 ESTILO_ENCABEZADO_LISTADO = ParagraphStyle(
@@ -100,6 +101,80 @@ ESTILO_TITULO_SECCION = ParagraphStyle(
   fontName="Helvetica-Bold",
   fontSize=9,
   leading=11,
+)
+
+# Estilos para los documentos sin tablas (pases y reportes).
+ESTILO_TITULO_DOCUMENTO = ParagraphStyle(
+  "TituloDocumento",
+  parent=_ESTILOS_BASE["BodyText"],
+  fontName="Helvetica-Bold",
+  fontSize=14,
+  leading=17,
+  textColor=COLOR_MEMBRETE,
+  spaceAfter=2,
+)
+ESTILO_METADATOS = ParagraphStyle(
+  "MetadatosDocumento",
+  parent=_ESTILOS_BASE["BodyText"],
+  fontName="Helvetica",
+  fontSize=8.5,
+  leading=11,
+  textColor=COLOR_SUBTITULO,
+)
+ESTILO_ETIQUETA = ParagraphStyle(
+  "EtiquetaDocumento",
+  parent=_ESTILOS_BASE["BodyText"],
+  fontName="Helvetica-Bold",
+  fontSize=8,
+  leading=10,
+  textColor=COLOR_SUBTITULO,
+  spaceBefore=8,
+  spaceAfter=2,
+)
+ESTILO_NOMBRE = ParagraphStyle(
+  "NombreDocumento",
+  parent=_ESTILOS_BASE["BodyText"],
+  fontName="Helvetica-Bold",
+  fontSize=12,
+  leading=15,
+  textColor=COLOR_MEMBRETE,
+)
+ESTILO_CUERPO = ParagraphStyle(
+  "CuerpoDocumento",
+  parent=_ESTILOS_BASE["BodyText"],
+  fontName="Helvetica",
+  fontSize=9.5,
+  leading=13,
+  alignment=TA_LEFT,
+)
+ESTILO_DESTACADO = ParagraphStyle(
+  "DestacadoDocumento",
+  parent=_ESTILOS_BASE["BodyText"],
+  fontName="Helvetica-Bold",
+  fontSize=8,
+  leading=11,
+  textColor=COLOR_MEMBRETE,
+  backColor=COLOR_DESTACADO,
+  borderPadding=3,
+  spaceBefore=6,
+  spaceAfter=4,
+)
+ESTILO_CITA_LEGAL = ParagraphStyle(
+  "CitaLegal",
+  parent=_ESTILOS_BASE["BodyText"],
+  fontName="Helvetica-Oblique",
+  fontSize=7.5,
+  leading=9,
+  textColor=COLOR_SUBTITULO,
+  spaceAfter=3,
+)
+ESTILO_FIRMA = ParagraphStyle(
+  "FirmaDocumento",
+  parent=_ESTILOS_BASE["BodyText"],
+  fontName="Helvetica",
+  fontSize=9,
+  leading=14,
+  spaceBefore=14,
 )
 
 
@@ -166,6 +241,75 @@ def _texto_parrafo(valor: object) -> str:
   return escape(str(valor)).replace("\n", "<br/>")
 
 
+def bloque_firmas(alumno: str, cedula: str, docente: str) -> Paragraph:
+  """Dibuja ALUMNO/DOCENTE y C.I./FIRMA en dos columnas, sin usar tablas.
+
+  La separación se mide con `stringWidth` para que la segunda columna quede
+  alineada aunque los nombres tengan distinta longitud. La firma se deja en
+  blanco: generar el PDF es opcional y puede hacerse antes de firmar.
+  """
+  fuente, tamano = "Helvetica", 9
+  ancho_nbsp = stringWidth("\u00a0", fuente, tamano)
+  objetivo = (letter[0] - MARGEN_IZQUIERDO - MARGEN) / 2
+
+  def separador_columna(texto: str) -> str:
+    libre = max(objetivo - stringWidth(texto, fuente, tamano), 12)
+    return "&nbsp;" * max(1, int(libre / ancho_nbsp))
+
+  superior = f"ALUMNO: {alumno}"
+  inferior = f"C.I.: {cedula}"
+  primera = (
+    f"{_texto_parrafo(superior)}{separador_columna(superior)}"
+    f"DOCENTE: {_texto_parrafo(docente)}"
+  )
+  segunda = (
+    f"{_texto_parrafo(inferior)}{separador_columna(inferior)}"
+    "FIRMA: ______________________________"
+  )
+  return Paragraph(f"{primera}<br/>{segunda}", ESTILO_FIRMA)
+
+
+def valor_legible(valor: object) -> str:
+  """Da un texto presentable a fechas, enums y valores vacíos."""
+  if valor is None or valor == "":
+    return "—"
+  if isinstance(valor, datetime):
+    return valor.strftime("%d/%m/%Y %H:%M")
+  if isinstance(valor, Enum):
+    return str(valor.value)
+  return str(valor)
+
+
+def contexto_documento(
+  estudiante: object,
+  cedula: object,
+  nivel: object,
+  grado: object,
+  seccion: object,
+  periodo: object,
+) -> str:
+  """Arma la línea de contexto del estudiante sin repetir guiones vacíos."""
+  partes = [
+    valor_legible(parte)
+    for parte in (estudiante, cedula, nivel, grado, seccion, periodo)
+    if parte is not None and parte != ""
+  ]
+  return " · ".join(partes)
+
+
+def separador(**kwargs) -> HRFlowable:
+  """Regla horizontal delgada con el color institucional."""
+  opciones = {
+    "width": "100%",
+    "thickness": 0.6,
+    "color": COLOR_LINEA_MEMBRETE,
+    "spaceBefore": 8,
+    "spaceAfter": 8,
+  }
+  opciones.update(kwargs)
+  return HRFlowable(**opciones)
+
+
 def _validar_tabla(
   encabezados: list[str],
   filas: list[list[str]],
@@ -208,27 +352,9 @@ def _anchos_en_puntos(
   return anchos
 
 
-def construir_pdf(
-  titulo: str,
-  encabezados: list[str],
-  filas: list[list[str]],
-  col_anchos: list[float] | None = None,
-  nivel: str | None = None,
-  grado: str | None = None,
-  seccion: str | None = None,
-  periodo_lectivo: str | None = None,
-) -> bytes:
-  """Construye el PDF de un listado.
-
-  El membrete institucional (logo, nombre y título con su alcance) se dibuja
-  en todas las páginas desde el canvas. El cuerpo contiene únicamente la
-  tabla de `filas` con `encabezados` como cabecera de columna. `col_anchos`
-  en centímetros; se convierten a puntos y se escalan proporcionalmente si
-  superan el ancho útil de la hoja carta.
-  """
-  buffer = BytesIO()
-  ancho_util = letter[0] - MARGEN_IZQUIERDO - MARGEN
-  doc = SimpleDocTemplate(
+def crear_documento(buffer: BytesIO, titulo: str) -> SimpleDocTemplate:
+  """Crea el template con los márgenes que deja libre el membrete."""
+  return SimpleDocTemplate(
     buffer,
     pagesize=letter,
     leftMargin=MARGEN_IZQUIERDO,
@@ -236,174 +362,12 @@ def construir_pdf(
     topMargin=MARGEN + ESPACIO_MEMBRETE,
     bottomMargin=MARGEN,
   )
-  _validar_tabla(encabezados, filas, col_anchos)
 
-  elementos: list = []
 
-  fila_encabezado = [
-    Paragraph(_texto_parrafo(encabezado), ESTILO_ENCABEZADO_LISTADO)
-    for encabezado in encabezados
-  ]
-  filas_parrafo = [
-    [Paragraph(_texto_parrafo(celda), ESTILO_CELDA_LISTADO) for celda in fila]
-    for fila in filas
-  ]
-
-  tabla = Table(
-    [fila_encabezado] + filas_parrafo,
-    colWidths=_anchos_en_puntos(col_anchos, ancho_util),
-    repeatRows=1,  # La cabecera se repite en cada página del listado.
-  )
-  tabla.setStyle(
-    [
-      ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1b2a47")),
-      ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-      ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-      ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-      ("TOPPADDING", (0, 0), (-1, -1), 4),
-      ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#c4ced6")),
-    ]
-  )
-  elementos.append(tabla)
-
+def finalizar_documento(buffer: BytesIO, titulo: str, elementos: list) -> bytes:
+  """Aplica el membrete a todas las páginas y devuelve los bytes del PDF."""
   membrete = _membrete(titulo)
-  doc.build(
-    elementos,
-    onFirstPage=membrete,
-    onLaterPages=membrete,
-  )
-  return buffer.getvalue()
-
-
-def construir_pdf_registro(
-  titulo: str,
-  campos: list[tuple[str, object]],
-  *,
-  nivel: str | None = None,
-  grado: str | None = None,
-  seccion: str | None = None,
-  periodo_lectivo: str | None = None,
-) -> bytes:
-  """Construye el PDF básico de un registro como tabla campo/detalle.
-
-  Reutiliza el membrete, los estilos y el logo de los listados. Es un formato
-  provisional: la ruta y los bytes PDF no cambiarán cuando se ajuste el diseño.
-  """
-
-  def texto(valor: object) -> str:
-    """Da un texto presentable a fechas, enums y valores vacíos."""
-    if valor is None or valor == "":
-      return "—"
-    if isinstance(valor, datetime):
-      return valor.strftime("%d/%m/%Y %H:%M")
-    if isinstance(valor, Enum):
-      return str(valor.value)
-    return str(valor)
-
-  filas = [[campo, texto(valor)] for campo, valor in campos]
-  return construir_pdf(
-    titulo,
-    ["Campo", "Detalle"],
-    filas,
-    col_anchos=[4.5, 10.0],
-    nivel=nivel,
-    grado=grado,
-    seccion=seccion,
-    periodo_lectivo=periodo_lectivo,
-  )
-
-
-def construir_pdf_horarios(
-  cabecera: dict[str, str],
-  filas: list[list[str]],
-  docentes: list[tuple[str, str]],
-) -> bytes:
-  """Construye el PDF del horario de una sección de liceo.
-
-  Tabla de 12 filas: periodo/curso/sección, días, y los 10 bloques de la
-  jornada. Las filas de receso muestran «RECESO» en las columnas de los días.
-  Al final se lista «Materia: Docente» para cada asignatura de la sección.
-  """
-  buffer = BytesIO()
-  ancho_util = letter[0] - MARGEN_IZQUIERDO - MARGEN
-  doc = SimpleDocTemplate(
-    buffer,
-    pagesize=letter,
-    leftMargin=MARGEN_IZQUIERDO,
-    rightMargin=MARGEN,
-    topMargin=MARGEN + ESPACIO_MEMBRETE,
-    bottomMargin=MARGEN,
-  )
-  for fila in filas:
-    if len(fila) != 6:
-      raise ValueError("Cada fila del horario debe tener hora y cinco días")
-
-  fila_periodo = [
-    Paragraph(
-      f"<b>Periodo:</b> {_texto_parrafo(cabecera['periodo'])}",
-      ESTILO_FILA_PERIODO_HORARIO,
-    ),
-    "",
-    Paragraph(
-      f"<b>Curso:</b> {_texto_parrafo(cabecera['curso'])}", ESTILO_FILA_PERIODO_HORARIO
-    ),
-    "",
-    Paragraph(
-      f"<b>Sección:</b> {_texto_parrafo(cabecera['seccion'])}",
-      ESTILO_FILA_PERIODO_HORARIO,
-    ),
-    "",
-  ]
-  fila_dias = [
-    Paragraph(_texto_parrafo(dia), ESTILO_ENCABEZADO_HORARIO)
-    for dia in ("Hora", "LUNES", "MARTES", "MIERCOLES", "JUEVES", "VIERNES")
-  ]
-  filas_tabla = [fila_periodo, fila_dias] + [
-    [Paragraph(_texto_parrafo(celda), ESTILO_CELDA_HORARIO) for celda in fila]
-    for fila in filas
-  ]
-
-  ancho_hora = 2.2 * cm
-  ancho_dia = (ancho_util - ancho_hora) / 5
-  tabla = Table(filas_tabla, colWidths=[ancho_hora] + [ancho_dia] * 5)
-  estilo_tabla = [
-    ("SPAN", (0, 0), (1, 0)),
-    ("SPAN", (2, 0), (3, 0)),
-    ("SPAN", (4, 0), (5, 0)),
-    ("BACKGROUND", (0, 0), (-1, 1), colors.HexColor("#1b2a47")),
-    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-    ("TOPPADDING", (0, 0), (-1, -1), 4),
-    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-    ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#c4ced6")),
-  ]
-  for indice, fila in enumerate(filas, start=2):
-    if any("RECESO" in celda.upper() for celda in fila[1:]):
-      estilo_tabla.append(
-        ("BACKGROUND", (0, indice), (-1, indice), colors.HexColor("#f2ead8"))
-      )
-  tabla.setStyle(estilo_tabla)
-
-  subtitulo = (
-    f"HORARIO DE CLASES · {cabecera['periodo']} · "
-    f"{cabecera['curso']} {cabecera['seccion']}"
-  )
-  elementos = [
-    tabla,
-    Spacer(1, 14),
-    Paragraph("Docentes:", ESTILO_TITULO_SECCION),
-    Spacer(1, 4),
-  ]
-  for materia, docente in docentes:
-    elementos.append(
-      Paragraph(
-        f"{_texto_parrafo(materia)}: {_texto_parrafo(docente)}",
-        ESTILO_IZQUIERDA_HORARIO,
-      )
-    )
-
-  membrete = _membrete(subtitulo)
-  doc.build(
+  crear_documento(buffer, titulo).build(
     elementos,
     onFirstPage=membrete,
     onLaterPages=membrete,
