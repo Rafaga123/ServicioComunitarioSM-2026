@@ -50,9 +50,6 @@ Root: HKLM; Subkey: Software\ServicioComunitario; ValueType: string; ValueName: 
 ; El código va directamente en {app}\app (sin un segundo nivel "app").
 ; build_release.ps1 ya limpió __pycache__ y compiló la SPA en app\static.
 Source: ..\app\*; DestDir: {app}\app; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: ..\scripts\*.py; DestDir: {app}\app\scripts; Flags: ignoreversion
-; Los SQL/JSON de nóminas son locales (gitignored): se incluyen si existen.
-Source: ..\scripts\nominas\*; DestDir: {app}\app\scripts\nominas; Flags: recursesubdirs createallsubdirs ignoreversion skipifsourcedoesntexist
 Source: ..\requirements.txt; DestDir: {app}\app; Flags: ignoreversion
 
 ; El configurador y su plantilla se copian a la misma estructura que espera el script.

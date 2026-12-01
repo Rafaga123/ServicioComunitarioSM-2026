@@ -83,6 +83,11 @@ Detalle operativo: si Tailscale está desconectado pero `SERVICIO_HOSTNAME` sigu
 6. Escribe `datos/acceso.txt` con la URL final.
 7. Crea el esquema, la semilla y el administrador inicial si no existen.
 
+El instalador **no empaqueta** la carpeta `scripts/` ni los SQL/JSON de nóminas: esos
+viajan en el USB junto al script de carga (`backend/scripts/cargar_datos_produccion.py`
+y los archivos de `scripts/nominas/`). El llenado de la base de datos se hace con ese
+script del USB, no dentro del `setup.exe`.
+
 Ejemplo de JSON de entrada:
 
 ```json
@@ -159,7 +164,7 @@ El asistente pide, en este orden:
 - nombre MagicDNS e IP de Tailscale (se pueden dejar vacíos: se detectan en el equipo);
 - usuario y clave del administrador inicial.
 
-Después el instalador crea el `.venv`, instala los wheels sin internet, escribe el `.env`, crea/verifica el rol y la BD, crea el admin si no hay uno, instala el servicio de Windows con WinSW y lo inicia. También instala `ServicioComunitarioBandeja.exe` con el logo institucional embebido, crea el acceso directo **Servicio Comunitario** en el **Escritorio** (y en el menú Inicio), crea otro en la carpeta **Inicio → Inicio** y lo arranca al terminar la instalación (sin necesidad de cerrar sesión). Ese proceso aparece en el Administrador de tareas como **`ServicioComunitarioBandeja.exe`** y muestra en la bandeja (flechita de la barra de tareas) el menú *Abrir sistema*, *Detener servicio*, *Iniciar servicio* y *Salir*. Para que cualquier usuario pueda controlarlo sin elevación, se da permiso `SERVICE_START`/`SERVICE_STOP` al grupo Usuarios. El `setup.exe`, el ejecutable de bandeja, el icono de bandeja y todos los accesos directos usan el mismo `.ico` generado desde el logo.
+Después el instalador crea el `.venv`, instala los wheels sin internet, escribe el `.env`, crea/verifica el rol y la BD, crea el admin si no hay uno e instala el servicio de Windows con WinSW y lo inicia. **No carga los datos de producción**: eso lo hace el script del USB (`scripts/cargar_datos_produccion.py` con los SQL/JSON de `scripts/nominas/`). También instala `ServicioComunitarioBandeja.exe` con el logo institucional embebido, crea el acceso directo **Servicio Comunitario** en el **Escritorio** (y en el menú Inicio), crea otro en la carpeta **Inicio → Inicio** y lo arranca al terminar la instalación (sin necesidad de cerrar sesión). Ese proceso aparece en el Administrador de tareas como **`ServicioComunitarioBandeja.exe`** y muestra en la bandeja (flechita de la barra de tareas) el menú *Abrir sistema*, *Detener servicio*, *Iniciar servicio* y *Salir*. Para que cualquier usuario pueda controlarlo sin elevación, se da permiso `SERVICE_START`/`SERVICE_STOP` al grupo Usuarios. El `setup.exe`, el ejecutable de bandeja, el icono de bandeja y todos los accesos directos usan el mismo `.ico` generado desde el logo.
 
 La URL que deben abrir las clientas queda en `C:\ServicioComunitario\datos\acceso.txt`, por ejemplo:
 

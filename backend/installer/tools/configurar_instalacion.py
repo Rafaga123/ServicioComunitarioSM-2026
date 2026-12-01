@@ -405,7 +405,7 @@ def inicializar_y_crear_admin(config: dict, ruta_env: Path) -> bool:
   from app.models.db import Usuarios
   from app.models.enums import RolesUsuario
   from app.models.session import engine, inicializar_base_datos
-  from scripts.crear_admin import crear_admin
+  from app.utils.security import obtener_hash_clave
 
   inicializar_base_datos()
   with Session(engine) as sesion:
@@ -416,7 +416,23 @@ def inicializar_y_crear_admin(config: dict, ruta_env: Path) -> bool:
     ).first()
     if existe:
       return False
-    crear_admin(sesion, config["admin_usuario"], config["admin_clave"])
+
+    if (
+      sesion.exec(
+        select(Usuarios).where(Usuarios.nombre == config["admin_usuario"])
+      ).first()
+      is not None
+    ):
+      raise SystemExit(f"El usuario '{config['admin_usuario']}' ya existe.")
+
+    nuevo_admin = Usuarios(
+      nombre=config["admin_usuario"],
+      clave=obtener_hash_clave(config["admin_clave"]),
+      rol=RolesUsuario.administrador,
+    )
+    sesion.add(nuevo_admin)
+    sesion.commit()
+    print(f"Administrador '{config['admin_usuario']}' creado correctamente.")
     return True
 
 
