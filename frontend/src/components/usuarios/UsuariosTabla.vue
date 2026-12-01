@@ -11,7 +11,7 @@ defineProps({
   filtrando: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['editar', 'eliminar', 'transferir'])
+const emit = defineEmits(['editar', 'clave', 'eliminar', 'transferir'])
 
 const esAdmin = (usuario) => usuario?.rol === 'ADMINISTRADOR'
 </script>
@@ -61,6 +61,14 @@ const esAdmin = (usuario) => usuario?.rol === 'ADMINISTRADOR'
                 @click="emit('editar', usuario)"
               >
                 Editar
+              </button>
+              <button
+                type="button"
+                :class="btnMini"
+                :aria-label="'Restablecer clave de ' + usuario.nombre"
+                @click="emit('clave', usuario)"
+              >
+                Restablecer clave
               </button>
               <button
                 type="button"

@@ -171,6 +171,14 @@ const handleLogin = async () => {
             {{ error }}
           </p>
 
+          <p
+            v-if="route.query.clave === 'actualizada'"
+            role="status"
+            class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700"
+          >
+            Contraseña actualizada. Ingresa con la nueva clave.
+          </p>
+
           <!-- Usuario -->
           <div class="flex flex-col gap-1.5">
             <label for="usuario" class="text-sm font-semibold text-[#2c4a7a]">Usuario</label>

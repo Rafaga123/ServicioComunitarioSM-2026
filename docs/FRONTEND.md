@@ -19,7 +19,7 @@ Esta guía resume cómo conectarse a la API. El detalle del backend está en [`B
   - Coordinador académico: Dashboard, Reportes, Gestión (editable) y Promoción de su nivel.
   - Coordinador conductual: Dashboard y Reportes. No accede a Gestión ni a Promoción.
 - Inactividad: la sesión se cierra sola después de 15 minutos sin interacción. Al volver a la pestaña (`visibilitychange`) también se comprueba el tiempo.
-- El enlace de recuperación de contraseña está deshabilitado: la clave se cambia desde "Cambiar mi clave" y, si se olvidó, contacta al administrador.
+- El enlace de recuperación de contraseña está deshabilitado: desde "Mi cuenta" se cambia el nombre de usuario y la clave propia (al guardar la clave se cierra la sesión y se pide login) y, si un usuario olvidó la suya, el administrador puede restablecerla desde la acción "Restablecer clave" del listado de usuarios.
 
 ## Respuestas
 
@@ -33,7 +33,7 @@ Esta guía resume cómo conectarse a la API. El detalle del backend está en [`B
 
 ## Formularios y reglas de negocio
 
-- Usuarios: `COORDINADOR` exige `especialidad` (`ACADEMICO` o `CONDUCTUAL`); `SECRETARIA` no la lleva. `POST /usuarios/{id}/transferir-admin` da de baja al administrador saliente e invalida su sesión.
+- Usuarios: `COORDINADOR` exige `especialidad` (`ACADEMICO` o `CONDUCTUAL`); `SECRETARIA` no la lleva. `POST /usuarios/{id}/transferir-admin` da de baja al administrador saliente e invalida su sesión. `PUT /usuarios/{id}` con `{ "clave": "..." }` restablece la clave de otro usuario y cierra sus sesiones; no aplica a cuentas administradoras.
 - Reportes: los conductuales exigen reglamento y un artículo del catálogo (`GET /catalogos/articulos`); la gravedad debe coincidir con la del artículo. Los académicos no llevan reglamento ni artículo.
 - El buscador de estudiantes de Reportes usa `GET /estudiantes/buscar/?termino=` y envía `id_estudiante` al listado; no se carga el catálogo completo ni se filtra en cliente.
 - Docente y asignatura se derivan del horario (Liceo) o del titular de la sección (Escuela) y viajan deshabilitados en el formulario.
@@ -51,5 +51,6 @@ No hay WebSocket ni SSE. Para mantener las pantallas alineadas con el backend:
 
 ## Pendiente del backend
 
+- `PUT /api/usuarios/me/datos` aún no existe. El frontend ya lo consume desde "Mi cuenta" para cambiar el nombre del usuario autenticado; hasta que se implemente, ese formulario muestra un aviso claro y no modifica nada.
 - `GET /api/gestion/periodos` sigue siendo solo administrador. Solicitar que acepte lectura de gestión (`requerir_lectura_gestion`) para que el coordinador académico vea todos los períodos. Mientras tanto el frontend cae al período activo si recibe `403`.
 - No se implementó historial/ZIP de listados en la UI: no está en el alcance acordado, aunque el backend expone los endpoints.

@@ -7,10 +7,12 @@
 //   DELETE /usuarios/{id}                         -> 204                    (solo ADMIN)
 //   POST   /usuarios/{id}/transferir-admin        -> PeticionUsuario        (solo ADMIN)
 //   PUT    /usuarios/me/clave                     -> 204 (clave del propio usuario)
+//   PUT    /usuarios/me/datos                     -> PeticionUsuario (pendiente en backend)
 //
 // La API no permite buscar por nombre de usuario, así que el listado completo
-// se usa para filtrar en cliente. Tampoco permite cambiar la clave de otro
-// usuario: `/me/clave` exige la clave actual de la sesión.
+// se usa para filtrar en cliente. El reset de la clave de otro usuario se hace
+// con `PUT /usuarios/{id}` enviando solo `{ clave }`; `/me/clave` es solo para
+// la clave propia y sí exige la contraseña actual.
 import { apiFetch } from './api'
 
 const RECURSO = '/usuarios/'
@@ -172,10 +174,36 @@ export async function transferirAdmin(id) {
   )
 }
 
+/**
+ * Actualiza los datos de la propia cuenta.
+ * Contrato pendiente de implementar en el backend: PUT /usuarios/me/datos.
+ */
+export async function actualizarMisDatos({ nombre }) {
+  return aUsuario(
+    await apiFetch(`${RECURSO}me/datos`, {
+      method: 'PUT',
+      body: { nombre: String(nombre ?? '').trim() },
+    }),
+  )
+}
+
 /** Cambia la clave del usuario autenticado; requiere la clave actual. */
 export async function cambiarMiClave({ claveActual, claveNueva }) {
   return apiFetch(`${RECURSO}me/clave`, {
     method: 'PUT',
     body: { clave_actual: claveActual, clave_nueva: claveNueva },
   })
+}
+
+/**
+ * Restablece la clave de otro usuario (solo administradores).
+ * El backend revoca todas las sesiones del usuario afectado.
+ */
+export async function restablecerClaveUsuario(id, clave) {
+  return aUsuario(
+    await apiFetch(`${RECURSO}${id}`, {
+      method: 'PUT',
+      body: { clave },
+    }),
+  )
 }
