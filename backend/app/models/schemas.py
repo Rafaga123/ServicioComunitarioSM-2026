@@ -101,6 +101,20 @@ class CambiarClave(SQLModel):
   clave_nueva: str = Field(min_length=8, max_length=72)
 
 
+class ActualizarMisDatos(SQLModel):
+  """Datos editables por el propio usuario desde 'Mi cuenta'."""
+
+  nombre: str = Field(min_length=1, max_length=100)
+
+  @field_validator("nombre")
+  @classmethod
+  def normalizar_nombre(cls, valor: str) -> str:
+    nombre = valor.strip()
+    if not nombre:
+      raise ValueError("El nombre no puede estar vacío")
+    return nombre
+
+
 class PeticionGrado(SQLModel):
   """Grado del catálogo expuesto al frontend."""
 

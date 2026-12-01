@@ -419,3 +419,77 @@ def test_auditoria_incluye_retenidos(cliente, auth, sesion, datos):
   auditoria = sesion.exec(select(Auditorias).order_by(Auditorias.id.desc())).first()
   assert auditoria is not None
   assert "retenidos: 1" in auditoria.descripcion.lower()
+
+
+def test_retenidos_se_balancean_segun_carga_del_destino(sesion, datos):
+  """Sin la letra original, el repitiente va a la sección destino menos cargada."""
+  from app.services.cierre import _seccion_destino_retentivo
+
+  grados = datos.grados
+  destino_a = Secciones(id_grado=grados[11].id, letra="A", periodo_lectivo=2027)
+  destino_b = Secciones(id_grado=grados[11].id, letra="B", periodo_lectivo=2027)
+  sesion.add(destino_a)
+  sesion.add(destino_b)
+  sesion.flush()
+  soporte.crear_estudiante(sesion, destino_a, "V-5000", "EnA")
+  soporte.crear_estudiante(sesion, destino_a, "V-5001", "EnA2")
+  soporte.crear_estudiante(sesion, destino_b, "V-5002", "EnB")
+  sesion.flush()
+  seccion_origen = Secciones(id_grado=grados[11].id, letra="C", periodo_lectivo=2026)
+  sesion.add(seccion_origen)
+  sesion.flush()
+  sesion.commit()
+
+  destinos = {(11, "A"): destino_a, (11, "B"): destino_b}
+  elegida = _seccion_destino_retentivo(sesion, destinos, seccion_origen)
+  # Aunque 'A' es alfabéticamente primero, B tiene menos carga (1 vs 2).
+  assert elegida.letra == "B"
+
+
+def test_promovidos_se_ubican_antes_de_retenidos(cliente, auth, sesion, datos):
+  """El balance de los retenidos ve la carga ya actualizada de los promovidos."""
+  from app.services.cierre import _seccion_destino_retentivo
+
+  grados = datos.grados
+  destino_a = Secciones(id_grado=grados[11].id, letra="A", periodo_lectivo=2027)
+  destino_b = Secciones(id_grado=grados[11].id, letra="B", periodo_lectivo=2027)
+  sesion.add(destino_a)
+  sesion.add(destino_b)
+  sesion.flush()
+  soporte.crear_estudiante(sesion, destino_a, "V-5100", "EnA")
+  soporte.crear_estudiante(sesion, destino_b, "V-5101", "EnB")
+  seccion_origen = Secciones(id_grado=grados[11].id, letra="C", periodo_lectivo=2026)
+  sesion.add(seccion_origen)
+  sesion.flush()
+  sesion.commit()
+
+  destinos = {(11, "A"): destino_a, (11, "B"): destino_b}
+  # Con carga empatada gana la alfabética; tras mover un alumno a A, gana B.
+  assert _seccion_destino_retentivo(sesion, destinos, seccion_origen).letra == "A"
+  moved = sesion.exec(
+    select(Estudiantes).where(Estudiantes.cedula_estudiantil == "V-5101")
+  ).first()
+  moved.id_seccion = destino_a.id
+  sesion.add(moved)
+  sesion.flush()
+  assert _seccion_destino_retentivo(sesion, destinos, seccion_origen).letra == "B"
+
+
+def test_cierre_advierte_al_crear_seccion_de_respaldo(cliente, auth, sesion, datos):
+  """El grado sin secciones propias en el origen usa la letra dada y avisa."""
+  grados = datos.grados
+  # 1er Grado no tiene secciones en 2026; un retenido allí fuerza crear 1U.
+  seccion_1u = Secciones(id_grado=grados[1].id, letra="U", periodo_lectivo=2026)
+  sesion.add(seccion_1u)
+  sesion.flush()
+  retenido = soporte.crear_estudiante(sesion, seccion_1u, "V-5200", "RetPrimero")
+  sesion.commit()
+
+  respuesta = cliente.post(
+    "/api/gestion/cerrar-anio/escuela",
+    json={"periodo_actual": 2026, "estudiantes_retenidos": [retenido.id]},
+    headers=auth("admin"),
+  )
+  assert respuesta.status_code == 200, respuesta.text
+  resultado = respuesta.json()
+  assert any("respaldo" in aviso.lower() for aviso in resultado["advertencias"])

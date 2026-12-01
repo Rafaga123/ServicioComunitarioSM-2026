@@ -33,6 +33,11 @@ def construir_pdf_reporte(
   buffer = BytesIO()
   categoria = valor_legible(dto.categoria)
   gravedad = valor_legible(dto.nivel_gravedad)
+  titulo = (
+    "REPORTE CONDUCTUAL"
+    if dto.categoria == CategoriaReportes.conducta
+    else "REPORTE ACADÉMICO"
+  )
   distintivo = f"{categoria} · {gravedad}"
 
   contexto = contexto_documento(
@@ -44,7 +49,7 @@ def construir_pdf_reporte(
     dto.periodo_lectivo,
   )
   elementos = [
-    Paragraph("REPORTE DISCIPLINARIO", ESTILO_TITULO_DOCUMENTO),
+    Paragraph(titulo, ESTILO_TITULO_DOCUMENTO),
     Paragraph(_texto_parrafo(contexto), ESTILO_METADATOS),
     Paragraph(
       (
@@ -87,4 +92,4 @@ def construir_pdf_reporte(
     ]
   )
 
-  return finalizar_documento(buffer, f"REPORTE · {distintivo}", elementos)
+  return finalizar_documento(buffer, titulo, elementos)

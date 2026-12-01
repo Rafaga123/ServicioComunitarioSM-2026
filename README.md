@@ -4,7 +4,7 @@ Gestión académica y disciplinaria para una escuela y un liceo. El backend es u
 
 ## Estado de la entrega
 
-- Backend: **16 routers, 51 paths y 88 operaciones** en `/docs` y `/openapi.json`.
+- Backend: **16 routers, 52 paths y 89 operaciones** en `/docs` y `/openapi.json`.
 - Sin Alembic. En el arranque se crean las tablas y se aplican migraciones no destructivas: `usuarios.version_tokens`, `usuarios.especialidad`, `periodos_lectivos.nivel`, el valor `docentes` del enum de documentos, `reportes.articulo` y `reportes.reglamento` opcionales con FK a `articulos`, `reportes.id_asignatura` y los índices de claves foráneas.
 - Estado de ramas: `backend-dev` sincronizada con `origin/backend-dev`; `deploy-dev` es la rama de release (recibe solo merges aprobados desde `frontend-dev`). **Sin merge a `main`** sin autorización.
 - Los cambios de backend e instalador no requieren tocar `frontend/src`.
