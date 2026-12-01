@@ -22,7 +22,9 @@ def listar_articulos(
   incluidos los coordinadores conductuales que no acceden a la gestión.
   """
   articulos = session.exec(
-    select(Articulos).where(Articulos.fecha_eliminacion.is_(None)).order_by(Articulos.id)
+    select(Articulos)
+    .where(Articulos.fecha_eliminacion.is_(None))
+    .order_by(Articulos.id)
   ).all()
 
   return [

@@ -59,9 +59,7 @@ def iniciar_sesion(
   usuario_db = session.exec(statement).first()
 
   hash_comparar = (
-    usuario_db.clave
-    if usuario_db is not None
-    else _hash_para_usuario_inexistente()
+    usuario_db.clave if usuario_db is not None else _hash_para_usuario_inexistente()
   )
 
   if (

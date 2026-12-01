@@ -29,9 +29,7 @@ def test_lectura_de_gestion(cliente, auth, alias, esperado):
 
 @pytest.mark.parametrize("alias", ["acad_escuela", "cond_escuela", "sec_escuela"])
 def test_nivel_ajeno_esta_prohibido(cliente, auth, alias):
-  respuesta = cliente.get(
-    "/api/gestion/resumen?nivel=LICEO", headers=auth(alias)
-  )
+  respuesta = cliente.get("/api/gestion/resumen?nivel=LICEO", headers=auth(alias))
   assert respuesta.status_code == 403
   # El coordinador conductual se rechaza por rol, no por nivel.
   if alias != "cond_escuela":

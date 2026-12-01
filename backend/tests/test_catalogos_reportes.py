@@ -8,9 +8,7 @@ from app.models.enums import NivelGravedad
 
 def _articulo(sesion, numero: str, gravedad: NivelGravedad) -> Articulos:
   return sesion.exec(
-    select(Articulos).where(
-      Articulos.numero == numero, Articulos.gravedad == gravedad
-    )
+    select(Articulos).where(Articulos.numero == numero, Articulos.gravedad == gravedad)
   ).one()
 
 
@@ -60,7 +58,12 @@ def test_reporte_academico_con_articulo_se_rechaza(cliente, auth, datos):
     "fecha": "2026-05-20T10:00:00",
     "articulo": 1,
   }
-  assert cliente.post("/api/reportes/", json=cuerpo, headers=auth("acad_escuela")).status_code == 422
+  assert (
+    cliente.post(
+      "/api/reportes/", json=cuerpo, headers=auth("acad_escuela")
+    ).status_code
+    == 422
+  )
 
 
 def test_reporte_conductual_exige_articulo_y_reglamento(cliente, auth, datos):
@@ -72,7 +75,12 @@ def test_reporte_conductual_exige_articulo_y_reglamento(cliente, auth, datos):
     "categoria": "CONDUCTUAL",
     "fecha": "2026-05-20T10:00:00",
   }
-  assert cliente.post("/api/reportes/", json=cuerpo, headers=auth("cond_escuela")).status_code == 422
+  assert (
+    cliente.post(
+      "/api/reportes/", json=cuerpo, headers=auth("cond_escuela")
+    ).status_code
+    == 422
+  )
 
 
 def test_reporte_conductual_valida_la_gravedad_del_articulo(
@@ -90,19 +98,25 @@ def test_reporte_conductual_valida_la_gravedad_del_articulo(
   }
 
   grave = cliente.post(
-    "/api/reportes/", json={**base, "nivel_gravedad": "GRAVE"}, headers=auth("cond_escuela")
+    "/api/reportes/",
+    json={**base, "nivel_gravedad": "GRAVE"},
+    headers=auth("cond_escuela"),
   )
   assert grave.status_code == 400
   assert "gravedad" in grave.json()["detail"]
 
   leve = cliente.post(
-    "/api/reportes/", json={**base, "nivel_gravedad": "LEVE"}, headers=auth("cond_escuela")
+    "/api/reportes/",
+    json={**base, "nivel_gravedad": "LEVE"},
+    headers=auth("cond_escuela"),
   )
   assert leve.status_code == 201, leve.text
   assert leve.json()["articulo"] == articulo.id
   assert leve.json()["articulo_numero"] == "20"
 
-  pdf = cliente.get(f"/api/reportes/{leve.json()['id']}/pdf", headers=auth("cond_escuela"))
+  pdf = cliente.get(
+    f"/api/reportes/{leve.json()['id']}/pdf", headers=auth("cond_escuela")
+  )
   assert pdf.status_code == 200
   assert pdf.content.startswith(b"%PDF-")
 

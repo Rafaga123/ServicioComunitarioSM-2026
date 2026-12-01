@@ -56,6 +56,7 @@ def cliente(motor, datos, tmp_path, monkeypatch):
 @pytest.fixture
 def auth(datos):
   """Devuelve los headers Bearer de una cuenta de prueba por su alias."""
+
   def _auth(alias: str) -> dict[str, str]:
     return soporte.cabecera(datos.usuarios[alias])
 

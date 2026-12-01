@@ -88,7 +88,9 @@ def test_sin_spa_el_root_sigue_siendo_health(cliente, tmp_path, monkeypatch):
   assert cliente.get("/estudiantes/1").status_code == 404
 
 
-def test_con_spa_el_root_y_los_deep_links_devuelven_index(cliente, tmp_path, monkeypatch):
+def test_con_spa_el_root_y_los_deep_links_devuelven_index(
+  cliente, tmp_path, monkeypatch
+):
   spa = tmp_path / "web"
   spa.mkdir()
   (spa / "index.html").write_text("<html>SPA Santa Marta</html>", encoding="utf-8")

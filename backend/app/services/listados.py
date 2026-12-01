@@ -56,6 +56,7 @@ TITULOS_DOCUMENTO = {
 @dataclass
 class DocumentoListado:
   """Estructura intermedia con filas, encabezados y metadata para renderizar un listado."""
+
   seccion_id: int | None
   grado_id: int | None
   grado: Grados | None
@@ -366,9 +367,7 @@ def _filas_representantes_general(
       )
     )
     if grado is not None:
-      consulta_estudiantes = consulta_estudiantes.where(
-        Secciones.id_grado == grado.id
-      )
+      consulta_estudiantes = consulta_estudiantes.where(Secciones.id_grado == grado.id)
 
     estudiantes = session.exec(
       consulta_estudiantes.order_by(
@@ -446,9 +445,7 @@ def _filas_docentes_general(
       if clave in vistos[id_docente]:
         continue
       vistos[id_docente].add(clave)
-      por_docente[id_docente].append(
-        f"{asignatura.nombre} {asignatura.grado.nombre}"
-      )
+      por_docente[id_docente].append(f"{asignatura.nombre} {asignatura.grado.nombre}")
   elif ids:
     consulta = (
       select(Secciones.id_docente_titular, Secciones)

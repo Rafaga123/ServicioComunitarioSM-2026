@@ -73,9 +73,7 @@ def _bloquear_firma(session: Session, firma: str) -> None:
   )
 
 
-def documento_reutilizable(
-  session: Session, firma: str
-) -> DocumentosGenerados | None:
+def documento_reutilizable(session: Session, firma: str) -> DocumentosGenerados | None:
   """Devuelve el PDF vigente con esa firma, bajo bloqueo transaccional.
 
   El bloqueo se libera al confirmar o cerrar la transacción. Un documento se

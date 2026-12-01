@@ -8,7 +8,7 @@ Uso (desde backend/):
 
   python -m scripts.generar_pdfs
   python -m scripts.generar_pdfs --periodo 2026 --usuario-id 1
-  
+
 """
 
 import argparse
@@ -165,9 +165,7 @@ def generar_todos(
 
     # 2. Generales por grado (sin sección): nominas y representantes
     grados = session.exec(
-      select(Grados)
-      .where(Grados.fecha_eliminacion.is_(None))
-      .order_by(Grados.numero)
+      select(Grados).where(Grados.fecha_eliminacion.is_(None)).order_by(Grados.numero)
     ).all()
     for grado in grados:
       for tipo in (TipoDocumento.nominas, TipoDocumento.representantes):

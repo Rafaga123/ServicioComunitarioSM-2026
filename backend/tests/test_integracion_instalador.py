@@ -157,5 +157,7 @@ def test_configurador_crea_bd_env_xml_y_admin(administrador_pg, tmp_path):
   finally:
     with psycopg.connect(_conninfo(administrador_pg), autocommit=True) as conexion:
       with conexion.cursor() as cursor:
-        cursor.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(BASE)))
+        cursor.execute(
+          sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(BASE))
+        )
         cursor.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(ROL)))

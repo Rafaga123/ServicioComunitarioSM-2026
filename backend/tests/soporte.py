@@ -73,10 +73,30 @@ def crear_usuarios(sesion: Session) -> dict[str, Usuarios]:
   """Crea una cuenta por cada combinación de rol, nivel y especialidad."""
   cuentas = (
     ("admin", RolesUsuario.administrador, None, None),
-    ("acad_escuela", RolesUsuario.coordinador, NivelEducativo.escuela, EspecialidadCoordinador.academico),
-    ("acad_liceo", RolesUsuario.coordinador, NivelEducativo.liceo, EspecialidadCoordinador.academico),
-    ("cond_escuela", RolesUsuario.coordinador, NivelEducativo.escuela, EspecialidadCoordinador.conductual),
-    ("cond_liceo", RolesUsuario.coordinador, NivelEducativo.liceo, EspecialidadCoordinador.conductual),
+    (
+      "acad_escuela",
+      RolesUsuario.coordinador,
+      NivelEducativo.escuela,
+      EspecialidadCoordinador.academico,
+    ),
+    (
+      "acad_liceo",
+      RolesUsuario.coordinador,
+      NivelEducativo.liceo,
+      EspecialidadCoordinador.academico,
+    ),
+    (
+      "cond_escuela",
+      RolesUsuario.coordinador,
+      NivelEducativo.escuela,
+      EspecialidadCoordinador.conductual,
+    ),
+    (
+      "cond_liceo",
+      RolesUsuario.coordinador,
+      NivelEducativo.liceo,
+      EspecialidadCoordinador.conductual,
+    ),
     ("sec_escuela", RolesUsuario.secretaria, NivelEducativo.escuela, None),
     ("sec_liceo", RolesUsuario.secretaria, NivelEducativo.liceo, None),
   )
@@ -133,10 +153,7 @@ def crear_estudiante(
 
 def crear_datos_academicos(sesion: Session) -> SimpleNamespace:
   """Crea periodos, secciones y estudiantes mínimos para los endpoints."""
-  grados = {
-    grado.numero: grado
-    for grado in sesion.exec(select(Grados)).all()
-  }
+  grados = {grado.numero: grado for grado in sesion.exec(select(Grados)).all()}
 
   periodos = {}
   for nivel in (NivelEducativo.escuela, NivelEducativo.liceo):
@@ -163,7 +180,9 @@ def crear_datos_academicos(sesion: Session) -> SimpleNamespace:
     secciones[clave] = seccion
 
   estudiantes = {
-    "escuela_5a": crear_estudiante(sesion, secciones["escuela_5a"], "V-1001", "Escuela"),
+    "escuela_5a": crear_estudiante(
+      sesion, secciones["escuela_5a"], "V-1001", "Escuela"
+    ),
     "escuela_6a": crear_estudiante(sesion, secciones["escuela_6a"], "V-1002", "Sexto"),
     "liceo_7a": crear_estudiante(sesion, secciones["liceo_7a"], "V-1003", "Primero"),
     "liceo_11a": crear_estudiante(sesion, secciones["liceo_11a"], "V-1004", "Quinto"),

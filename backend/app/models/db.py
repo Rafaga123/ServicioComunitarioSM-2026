@@ -12,6 +12,7 @@ from app.utils.fechas import ahora_caracas
 
 class EsquemaBase(SQLModel):
   """Base común con fechas de creación, actualización y borrado lógico para las tablas."""
+
   fecha_creacion: NaiveDatetime = Field(default_factory=ahora_caracas)
   fecha_actualizacion: NaiveDatetime = Field(
     default_factory=ahora_caracas,
@@ -22,6 +23,7 @@ class EsquemaBase(SQLModel):
 
 class Usuarios(EsquemaBase, table=True):
   """Cuenta de acceso con rol, nivel, especialidad y versión de tokens."""
+
   __tablename__ = "usuarios"
   __table_args__ = (
     Index(
@@ -54,6 +56,7 @@ class Usuarios(EsquemaBase, table=True):
 
 class Representantes(EsquemaBase, table=True):
   """Representante legal de uno o más estudiantes."""
+
   __tablename__ = "representantes"
   id: int | None = Field(default=None, primary_key=True)
 
@@ -69,6 +72,7 @@ class Representantes(EsquemaBase, table=True):
 
 class Grados(EsquemaBase, table=True):
   """Grado del catálogo institucional, de primero a undécimo."""
+
   __tablename__ = "grados"
   __table_args__ = (
     CheckConstraint(
@@ -101,6 +105,7 @@ class Articulos(EsquemaBase, table=True):
   La gravedad forma parte de la clave: el artículo 68 existe en ambas.
   No se vincula a un reglamento: los selects son independientes.
   """
+
   __tablename__ = "articulos"
   __table_args__ = (
     Index("uq_articulos_numero_gravedad", "numero", "gravedad", unique=True),
@@ -115,6 +120,7 @@ class Articulos(EsquemaBase, table=True):
 
 class AsignaturasDocentes(EsquemaBase, table=True):
   """Relación entre asignaturas y docentes en un periodo lectivo."""
+
   __tablename__ = "asignaturas_docentes"
   __table_args__ = (
     Index(
@@ -133,6 +139,7 @@ class AsignaturasDocentes(EsquemaBase, table=True):
 
 class Asignaturas(EsquemaBase, table=True):
   """Asignatura impartida a un grado en un periodo lectivo."""
+
   __tablename__ = "asignaturas"
   __table_args__ = (
     Index(
@@ -159,6 +166,7 @@ class Asignaturas(EsquemaBase, table=True):
 
 class Docentes(EsquemaBase, table=True):
   """Docente del catálogo institucional, asociado a un nivel educativo."""
+
   __tablename__ = "docentes"
   __table_args__ = (
     Index(
@@ -187,6 +195,7 @@ class Docentes(EsquemaBase, table=True):
 
 class Secciones(EsquemaBase, table=True):
   """Sección activa de un grado en un periodo lectivo."""
+
   __tablename__ = "secciones"
   __table_args__ = (
     CheckConstraint("periodo_lectivo >= 2000", name="ck_secciones_periodo"),
@@ -216,10 +225,9 @@ class Secciones(EsquemaBase, table=True):
 
 class PeriodosLectivos(EsquemaBase, table=True):
   """Periodo lectivo de un nivel, con su año de inicio y su estado."""
+
   __tablename__ = "periodos_lectivos"
-  __table_args__ = (
-    Index("uq_periodos_anio_nivel", "anio", "nivel", unique=True),
-  )
+  __table_args__ = (Index("uq_periodos_anio_nivel", "anio", "nivel", unique=True),)
   id: int | None = Field(default=None, primary_key=True)
   anio: int = Field(index=True)
   nivel: en.NivelEducativo = Field(default=en.NivelEducativo.escuela, index=True)
@@ -231,6 +239,7 @@ class PeriodosLectivos(EsquemaBase, table=True):
 
 class Estudiantes(EsquemaBase, table=True):
   """Estudiante inscrito en una sección y representado por una cuenta."""
+
   __tablename__ = "estudiantes"
   __table_args__ = (
     Index(
@@ -267,6 +276,7 @@ class Estudiantes(EsquemaBase, table=True):
 
 class Reportes(EsquemaBase, table=True):
   """Reporte disciplinario de un estudiante con adjunto opcional."""
+
   __tablename__ = "reportes"
   id: int | None = Field(default=None, primary_key=True)
   id_estudiante: int = Field(foreign_key="estudiantes.id")
@@ -309,6 +319,7 @@ class Reportes(EsquemaBase, table=True):
 
 class Pases(EsquemaBase, table=True):
   """Pase disciplinario de un estudiante con adjunto y autorizador opcional."""
+
   __tablename__ = "pases"
   id: int | None = Field(default=None, primary_key=True)
 
@@ -346,6 +357,7 @@ class Pases(EsquemaBase, table=True):
 
 class BloquesHorarios(EsquemaBase, table=True):
   """Tramo de la jornada institucional del liceo."""
+
   __tablename__ = "bloques_horarios"
   __table_args__ = (
     CheckConstraint("hora_fin > hora_inicio", name="ck_bloques_horarios_rango"),
@@ -375,6 +387,7 @@ class BloquesHorarios(EsquemaBase, table=True):
 
 class Horarios(EsquemaBase, table=True):
   """Asignación de asignatura y docente a un bloque de una sección."""
+
   __tablename__ = "horarios"
   __table_args__ = (
     CheckConstraint("dia_semana BETWEEN 1 AND 5", name="ck_horarios_dia_semana"),
@@ -408,6 +421,7 @@ class Horarios(EsquemaBase, table=True):
 
 class Auditorias(EsquemaBase, table=True):
   """Registro de auditoría de una acción realizada por un usuario."""
+
   __tablename__ = "auditorias"
   id: int | None = Field(default=None, primary_key=True)
   usuario_id: int = Field(foreign_key="usuarios.id")
@@ -420,6 +434,7 @@ class Auditorias(EsquemaBase, table=True):
 
 class DocumentosGenerados(EsquemaBase, table=True):
   """PDF generado y almacenado bajo una ruta relativa."""
+
   __tablename__ = "documentos_generados"
   id: int | None = Field(default=None, primary_key=True)
   tipo: en.TipoDocumento
@@ -439,8 +454,10 @@ class DocumentosGenerados(EsquemaBase, table=True):
   seccion: Secciones | None = Relationship()
   usuario: Usuarios | None = Relationship()
 
+
 class TokensRevocados(EsquemaBase, table=True):
   """JWT revocado por logout o cierre forzado, retenido hasta vencer y depurarse."""
+
   __tablename__ = "tokens_revocados"
   __table_args__ = (
     Index("uq_tokens_revocados_jti", "jti", unique=True),
@@ -453,8 +470,10 @@ class TokensRevocados(EsquemaBase, table=True):
   expira_en: NaiveDatetime
   motivo: str | None = Field(default=None, max_length=50)
 
+
 class DocumentosFirmas(EsquemaBase, table=True):
   """Firma canónica que vincula un listado con su PDF vigente."""
+
   __tablename__ = "documentos_firmas"
   __table_args__ = (
     Index(

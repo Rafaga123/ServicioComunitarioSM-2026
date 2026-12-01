@@ -127,9 +127,7 @@ def validar_upload(archivo: UploadFile) -> tuple[str, str, str, bytes]:
   nombre = archivo.filename or "archivo"
   extension = f".{nombre.rsplit('.', 1)[1].lower()}" if "." in nombre else ""
   if extension not in EXTENSIONES_PERMITIDAS:
-    raise ValueError(
-      "Extensión no permitida; se aceptan jpg, jpeg, png, webp y pdf"
-    )
+    raise ValueError("Extensión no permitida; se aceptan jpg, jpeg, png, webp y pdf")
 
   contenido = archivo.file.read()
   if len(contenido) > ARCHIVOS_MAX_BYTES:

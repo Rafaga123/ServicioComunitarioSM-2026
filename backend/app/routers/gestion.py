@@ -432,8 +432,9 @@ RESPUESTAS_CIERRE = {
   status.HTTP_400_BAD_REQUEST: {
     "description": (
       "El periodo actual no está activo o ya está cerrado; el periodo "
-      "siguiente debe ser mayor y no estar cerrado; o no existe el grado "
-      "destino en el catálogo."
+      "siguiente debe ser mayor y no estar cerrado; no existe el grado "
+      "destino en el catálogo; o algún estudiante retenido no existe, está "
+      "eliminado, ya egresó o no pertenece al nivel y período."
     )
   },
   status.HTTP_403_FORBIDDEN: {
@@ -464,6 +465,7 @@ def _cerrar_nivel(
     nivel,
     peticion.periodo_actual,
     peticion.periodo_siguiente,
+    peticion.estudiantes_retenidos,
   )
 
 
@@ -478,9 +480,7 @@ def cerrar_anio_escuela(
   usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Cierra Escuela: promueve a 6to Grado a 1er Año de Liceo."""
-  return _cerrar_nivel(
-    NivelEducativo.escuela, peticion, session, usuario_actual
-  )
+  return _cerrar_nivel(NivelEducativo.escuela, peticion, session, usuario_actual)
 
 
 @router.post(
@@ -494,6 +494,4 @@ def cerrar_anio_liceo(
   usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Cierra Liceo: egresa a 5to Año y promueve al resto."""
-  return _cerrar_nivel(
-    NivelEducativo.liceo, peticion, session, usuario_actual
-  )
+  return _cerrar_nivel(NivelEducativo.liceo, peticion, session, usuario_actual)

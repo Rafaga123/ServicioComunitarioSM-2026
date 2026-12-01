@@ -50,16 +50,13 @@ STORAGE_ROOT = os.getenv("STORAGE_ROOT", r"C:\sistema")
 
 # Carpeta con la SPA compilada. El instalador copia frontend/dist aquí.
 FRONTEND_DIST = Path(
-  os.getenv("FRONTEND_DIST")
-  or Path(__file__).resolve().parents[1] / "static"
+  os.getenv("FRONTEND_DIST") or Path(__file__).resolve().parents[1] / "static"
 )
 
 # Identidad de Tailscale. El nombre se resuelve al arrancar y la IP es el fallback.
 SERVICIO_HOSTNAME = (os.getenv("SERVICIO_HOSTNAME") or "").strip()
 SERVICIO_IP = os.getenv("SERVICIO_IP", "127.0.0.1").strip()
-SERVICIO_PORT = _entero_positivo(
-  "SERVICIO_PORT", os.getenv("SERVICIO_PORT", "8000")
-)
+SERVICIO_PORT = _entero_positivo("SERVICIO_PORT", os.getenv("SERVICIO_PORT", "8000"))
 LOG_LEVEL = os.getenv("LOG_LEVEL", "info").strip().lower()
 _NIVELES_LOG = {"critical", "error", "warning", "info", "debug", "trace"}
 if LOG_LEVEL not in _NIVELES_LOG:

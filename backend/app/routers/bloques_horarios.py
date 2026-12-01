@@ -201,9 +201,7 @@ def actualizar_bloque(
   nuevo_hora_fin = datos_actualizar.get("hora_fin", bloque_db.hora_fin)
 
   try:
-    validar_bloque_horario(
-      nuevo_tipo, nuevo_numero, nuevo_hora_inicio, nuevo_hora_fin
-    )
+    validar_bloque_horario(nuevo_tipo, nuevo_numero, nuevo_hora_inicio, nuevo_hora_fin)
   except ValueError as exc:
     raise HTTPException(
       status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)

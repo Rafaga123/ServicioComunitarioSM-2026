@@ -46,8 +46,7 @@ async def lifespan(app: FastAPI):
 
   grados, bloques, articulos = inicializar_base_datos()
   print(
-    f"🌱 Semilla: {grados} grados, {bloques} bloques "
-    f"y {articulos} artículos nuevos"
+    f"🌱 Semilla: {grados} grados, {bloques} bloques y {articulos} artículos nuevos"
   )
   yield
   print("🛑 API Apagada")

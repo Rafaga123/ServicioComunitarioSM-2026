@@ -23,8 +23,12 @@ def test_misma_firma_devuelve_el_mismo_pdf_y_audita_reutilizar(
 ):
   monkeypatch.setattr(firmas, "REUTILIZAR_DOCUMENTOS_IGUALES", True)
 
-  primera = cliente.post("/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin"))
-  segunda = cliente.post("/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin"))
+  primera = cliente.post(
+    "/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin")
+  )
+  segunda = cliente.post(
+    "/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin")
+  )
   assert primera.status_code == 201, primera.text
   assert segunda.status_code == 201, segunda.text
   assert segunda.json()["id"] == primera.json()["id"]
@@ -37,16 +41,20 @@ def test_misma_firma_devuelve_el_mismo_pdf_y_audita_reutilizar(
   assert len(reutilizados) == 1
 
 
-def test_datos_distintos_generan_una_nueva_version(cliente, auth, sesion, datos, monkeypatch):
+def test_datos_distintos_generan_una_nueva_version(
+  cliente, auth, sesion, datos, monkeypatch
+):
   monkeypatch.setattr(firmas, "REUTILIZAR_DOCUMENTOS_IGUALES", True)
 
-  primera = cliente.post("/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin"))
-  soporte.crear_estudiante(
-    sesion, datos.secciones["escuela_5a"], "V-9999", "Nuevo"
+  primera = cliente.post(
+    "/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin")
   )
+  soporte.crear_estudiante(sesion, datos.secciones["escuela_5a"], "V-9999", "Nuevo")
   sesion.commit()
 
-  segunda = cliente.post("/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin"))
+  segunda = cliente.post(
+    "/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin")
+  )
   assert primera.status_code == 201
   assert segunda.status_code == 201, segunda.text
   assert segunda.json()["id"] != primera.json()["id"]
@@ -57,11 +65,15 @@ def test_datos_distintos_generan_una_nueva_version(cliente, auth, sesion, datos,
 def test_si_el_archivo_desaparece_se_genera_otro(cliente, auth, sesion, monkeypatch):
   monkeypatch.setattr(firmas, "REUTILIZAR_DOCUMENTOS_IGUALES", True)
 
-  primera = cliente.post("/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin"))
+  primera = cliente.post(
+    "/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin")
+  )
   documento = sesion.get(DocumentosGenerados, primera.json()["id"])
   Path(storage.ruta_absoluta(documento.ruta_relativa)).unlink()
 
-  segunda = cliente.post("/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin"))
+  segunda = cliente.post(
+    "/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin")
+  )
   assert segunda.json()["id"] != primera.json()["id"]
   # Al haberse borrado el archivo, el nombre original vuelve a estar libre.
   assert len(sesion.exec(select(DocumentosGenerados)).all()) == 2
@@ -70,11 +82,15 @@ def test_si_el_archivo_desaparece_se_genera_otro(cliente, auth, sesion, monkeypa
 def test_con_flag_false_siempre_se_crea_un_pdf(cliente, auth, sesion, monkeypatch):
   monkeypatch.setattr(firmas, "REUTILIZAR_DOCUMENTOS_IGUALES", False)
 
-  primera = cliente.post("/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin"))
-  segunda = cliente.post("/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin"))
+  primera = cliente.post(
+    "/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin")
+  )
+  segunda = cliente.post(
+    "/api/listados/nominas", json=CUERPO_LISTADO, headers=auth("admin")
+  )
   assert primera.status_code == 201
   assert segunda.status_code == 201
   assert segunda.json()["id"] != primera.json()["id"]
-  assert sesion.exec(
-    select(Auditorias).where(Auditorias.accion == "REUTILIZAR")
-  ).all() == []
+  assert (
+    sesion.exec(select(Auditorias).where(Auditorias.accion == "REUTILIZAR")).all() == []
+  )
