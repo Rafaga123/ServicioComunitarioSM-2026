@@ -12,17 +12,20 @@ T = TypeVar("T")
 
 class Paginacion(BaseModel):
   """Parámetros de paginación enviados por el cliente en la query string."""
+
   offset: int = Query(0, ge=0)
   size: int = Query(15, ge=1, le=100)
 
 
 class PaginacionBusqueda(Paginacion):
   """Variante de paginación con diez resultados por defecto en buscadores."""
+
   size: int = Query(10, ge=1, le=100)
 
 
 class RespuestaPaginada(BaseModel, Generic[T]):
   """Envelope estándar con items, total, offset y size."""
+
   items: list[T]
   # Total sin aplicar la ventana de la página solicitada.
   total: int

@@ -41,9 +41,7 @@ def test_periodos_son_por_nivel_y_unicos(cliente, auth, sesion):
   escuela = cliente.get(
     "/api/gestion/periodos?nivel=ESCUELA", headers=auth("admin")
   ).json()
-  liceo = cliente.get(
-    "/api/gestion/periodos?nivel=LICEO", headers=auth("admin")
-  ).json()
+  liceo = cliente.get("/api/gestion/periodos?nivel=LICEO", headers=auth("admin")).json()
   assert [p["anio"] for p in escuela] == [2027, 2026]
   assert [p["anio"] for p in liceo] == [2027, 2026]
 
@@ -133,12 +131,8 @@ def test_cierre_de_liceo_marca_egreso(cliente, auth, sesion, datos):
     ("sec_escuela", "/api/gestion/cerrar-anio/escuela"),
   ],
 )
-def test_cierre_de_nivel_ajeno_o_sin_permiso_devuelve_403(
-  cliente, auth, alias, ruta
-):
-  respuesta = cliente.post(
-    ruta, json={"periodo_actual": 2026}, headers=auth(alias)
-  )
+def test_cierre_de_nivel_ajeno_o_sin_permiso_devuelve_403(cliente, auth, alias, ruta):
+  respuesta = cliente.post(ruta, json={"periodo_actual": 2026}, headers=auth(alias))
   assert respuesta.status_code == 403
 
 
@@ -208,9 +202,7 @@ def test_cierre_escuela_retiene_sexto_sin_cruzar(cliente, auth, sesion, datos):
   assert grado.nivel == NivelEducativo.escuela
 
 
-def test_cierre_escuela_mixto_cuenta_retenidos_y_cruces(
-  cliente, auth, sesion, datos
-):
+def test_cierre_escuela_mixto_cuenta_retenidos_y_cruces(cliente, auth, sesion, datos):
   extra = soporte.crear_estudiante(
     sesion, datos.secciones["escuela_6a"], "V-2001", "Extra"
   )
@@ -238,9 +230,7 @@ def test_cierre_escuela_mixto_cuenta_retenidos_y_cruces(
   assert grado_retenido.nivel == NivelEducativo.escuela
 
 
-def test_cierre_liceo_mixto_cuenta_retenidos_y_egresados(
-  cliente, auth, sesion, datos
-):
+def test_cierre_liceo_mixto_cuenta_retenidos_y_egresados(cliente, auth, sesion, datos):
   extra = soporte.crear_estudiante(
     sesion, datos.secciones["liceo_11a"], "V-2002", "Extra"
   )
@@ -266,9 +256,7 @@ def test_cierre_liceo_mixto_cuenta_retenidos_y_egresados(
   assert extra_db.fecha_egreso is not None
 
 
-def test_retenido_inexistente_devuelve_400_sin_cambios(
-  cliente, auth, sesion, datos
-):
+def test_retenido_inexistente_devuelve_400_sin_cambios(cliente, auth, sesion, datos):
   respuesta = cliente.post(
     "/api/gestion/cerrar-anio/liceo",
     json={"periodo_actual": 2026, "estudiantes_retenidos": [999999]},
@@ -288,12 +276,13 @@ def test_retenido_inexistente_devuelve_400_sin_cambios(
   assert periodo is not None
   assert periodo.activo is True
   assert periodo.cerrado is False
-  assert sesion.exec(
-    select(Secciones).where(Secciones.periodo_lectivo == 2027)
-  ).all() == []
-  assert sesion.exec(
-    select(PeriodosLectivos).where(PeriodosLectivos.anio == 2027)
-  ).all() == []
+  assert (
+    sesion.exec(select(Secciones).where(Secciones.periodo_lectivo == 2027)).all() == []
+  )
+  assert (
+    sesion.exec(select(PeriodosLectivos).where(PeriodosLectivos.anio == 2027)).all()
+    == []
+  )
 
 
 def test_retenido_de_otro_nivel_devuelve_400(cliente, auth, datos):
@@ -366,8 +355,6 @@ def test_auditoria_incluye_retenidos(cliente, auth, sesion, datos):
   assert respuesta.status_code == 200, respuesta.text
 
   sesion.expire_all()
-  auditoria = sesion.exec(
-    select(Auditorias).order_by(Auditorias.id.desc())
-  ).first()
+  auditoria = sesion.exec(select(Auditorias).order_by(Auditorias.id.desc())).first()
   assert auditoria is not None
   assert "retenidos: 1" in auditoria.descripcion.lower()

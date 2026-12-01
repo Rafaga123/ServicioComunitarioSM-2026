@@ -72,9 +72,7 @@ def _salida_tailscale(argumentos: list[str]) -> str:
 def detectar_tailscale() -> tuple[str, str]:
   """Devuelve el nombre MagicDNS y la IP de Tailscale detectados."""
   lineas = _salida_tailscale(["ip", "-4"]).splitlines()
-  ip = next(
-    (linea.strip() for linea in lineas if linea.strip().startswith("100.")), ""
-  )
+  ip = next((linea.strip() for linea in lineas if linea.strip().startswith("100.")), "")
 
   nombre = ""
   crudo = _salida_tailscale(["status", "--json"])
@@ -83,7 +81,9 @@ def detectar_tailscale() -> tuple[str, str]:
       propio = json.loads(crudo).get("Self", {})
       # El DNSName es el nombre MagicDNS real; HostName suele ser el nombre de
       # la máquina y no resuelve desde otras clientes del tailnet.
-      nombre = (propio.get("DNSName") or "").rstrip(".").split(".")[0] or propio.get("HostName", "")
+      nombre = (propio.get("DNSName") or "").rstrip(".").split(".")[0] or propio.get(
+        "HostName", ""
+      )
     except (AttributeError, json.JSONDecodeError):
       nombre = ""
   return nombre, ip
@@ -215,9 +215,7 @@ def escribir_env(ruta: Path, datos: dict[str, str]) -> None:
     "LOGO_SANTA_MARTA_PATH",
   )
   lineas = [
-    f"{clave}={formatear_valor(datos[clave])}"
-    for clave in preferidas
-    if clave in datos
+    f"{clave}={formatear_valor(datos[clave])}" for clave in preferidas if clave in datos
   ]
   lineas += [
     f"{clave}={formatear_valor(valor)}"
@@ -232,9 +230,7 @@ def _sid_usuario_actual() -> str | None:
   """Devuelve el SID del usuario que ejecuta el instalador, si es Windows."""
   if os.name != "nt":
     return None
-  resultado = subprocess.run(
-    ["whoami", "/user"], capture_output=True, check=False
-  )
+  resultado = subprocess.run(["whoami", "/user"], capture_output=True, check=False)
   # whoami escribe en la codepage del sistema; el SID es ASCII, así que basta
   # con ignorar los bytes no decodificables del encabezado en español.
   salida = resultado.stdout.decode("utf-8", errors="ignore")
@@ -453,7 +449,9 @@ def ejecutar(config: dict) -> dict:
 
 def main() -> None:
   parser = argparse.ArgumentParser(description=__doc__)
-  parser.add_argument("--config", required=True, help="JSON con los datos del asistente")
+  parser.add_argument(
+    "--config", required=True, help="JSON con los datos del asistente"
+  )
   argumentos = parser.parse_args()
   resultado = ejecutar(cargar_config(argumentos.config))
   print(json.dumps(resultado, ensure_ascii=False))

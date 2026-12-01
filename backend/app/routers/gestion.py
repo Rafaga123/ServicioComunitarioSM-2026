@@ -480,9 +480,7 @@ def cerrar_anio_escuela(
   usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Cierra Escuela: promueve a 6to Grado a 1er Año de Liceo."""
-  return _cerrar_nivel(
-    NivelEducativo.escuela, peticion, session, usuario_actual
-  )
+  return _cerrar_nivel(NivelEducativo.escuela, peticion, session, usuario_actual)
 
 
 @router.post(
@@ -496,6 +494,4 @@ def cerrar_anio_liceo(
   usuario_actual: Usuarios = Depends(requerir_academico),
 ):
   """Cierra Liceo: egresa a 5to Año y promueve al resto."""
-  return _cerrar_nivel(
-    NivelEducativo.liceo, peticion, session, usuario_actual
-  )
+  return _cerrar_nivel(NivelEducativo.liceo, peticion, session, usuario_actual)

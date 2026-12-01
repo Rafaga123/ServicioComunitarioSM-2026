@@ -120,6 +120,7 @@ def _tamano_ajustado(
 
 def _membrete(titulo: str):
   """Devuelve el callback que dibuja logo + membrete en todas las páginas."""
+
   def dibujar(canvas, doc) -> None:
     """Dibuja el membrete y el título en cada página del PDF."""
     canvas.saveState()
@@ -278,6 +279,7 @@ def construir_pdf_registro(
   Reutiliza el membrete, los estilos y el logo de los listados. Es un formato
   provisional: la ruta y los bytes PDF no cambiarán cuando se ajuste el diseño.
   """
+
   def texto(valor: object) -> str:
     """Da un texto presentable a fechas, enums y valores vacíos."""
     if valor is None or valor == "":
@@ -328,7 +330,8 @@ def construir_pdf_horarios(
 
   fila_periodo = [
     Paragraph(
-      f"<b>Periodo:</b> {_texto_parrafo(cabecera['periodo'])}", ESTILO_FILA_PERIODO_HORARIO
+      f"<b>Periodo:</b> {_texto_parrafo(cabecera['periodo'])}",
+      ESTILO_FILA_PERIODO_HORARIO,
     ),
     "",
     Paragraph(
@@ -336,7 +339,8 @@ def construir_pdf_horarios(
     ),
     "",
     Paragraph(
-      f"<b>Sección:</b> {_texto_parrafo(cabecera['seccion'])}", ESTILO_FILA_PERIODO_HORARIO
+      f"<b>Sección:</b> {_texto_parrafo(cabecera['seccion'])}",
+      ESTILO_FILA_PERIODO_HORARIO,
     ),
     "",
   ]
@@ -383,7 +387,8 @@ def construir_pdf_horarios(
   for materia, docente in docentes:
     elementos.append(
       Paragraph(
-        f"{_texto_parrafo(materia)}: {_texto_parrafo(docente)}", ESTILO_IZQUIERDA_HORARIO
+        f"{_texto_parrafo(materia)}: {_texto_parrafo(docente)}",
+        ESTILO_IZQUIERDA_HORARIO,
       )
     )
 

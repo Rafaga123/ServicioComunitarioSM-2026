@@ -128,8 +128,7 @@ def _validar_estudiantes_retenidos(
     return
 
   activos = {
-    estudiante.id
-    for estudiante in _estudiantes_activos_periodo(session, anio, nivel)
+    estudiante.id for estudiante in _estudiantes_activos_periodo(session, anio, nivel)
   }
   invalidos = ids - activos
   if not invalidos:
@@ -215,9 +214,7 @@ def _crear_secciones_nuevas(
   )
   destinos = set(combinaciones)
   destinos.update(
-    (numero + 1, letra)
-    for numero, letra in combinaciones
-    if numero < ultimo_grado
+    (numero + 1, letra) for numero, letra in combinaciones if numero < ultimo_grado
   )
   if nivel == NivelEducativo.escuela:
     # 6to Grado → 1er Año en Liceo, con el mismo año lectivo destino.
@@ -231,9 +228,7 @@ def _crear_secciones_nuevas(
   if faltantes:
     raise HTTPException(
       status_code=400,
-      detail=(
-        f"No existe el grado destino {faltantes[0]} en el catálogo de grados"
-      ),
+      detail=(f"No existe el grado destino {faltantes[0]} en el catálogo de grados"),
     )
 
   if nivel == NivelEducativo.escuela and any(
@@ -270,9 +265,7 @@ def _crear_secciones_nuevas(
   return creadas, total_creadas
 
 
-def _clonar_asignaturas(
-  session: Session, anio_actual: int, anio_siguiente: int
-) -> int:
+def _clonar_asignaturas(session: Session, anio_actual: int, anio_siguiente: int) -> int:
   """Copia las asignaturas de liceo al nuevo periodo sin docentes."""
   asignaturas = session.exec(
     select(Asignaturas)
@@ -355,7 +348,9 @@ def cerrar_anio(
   estudiantes_retenidos: list[int] | None = None,
 ) -> PeticionCierreAnio:
   """Cierra el año de un nivel, activa el siguiente y traspasa estudiantes."""
-  anio_siguiente = periodo_siguiente if periodo_siguiente is not None else periodo_actual + 1
+  anio_siguiente = (
+    periodo_siguiente if periodo_siguiente is not None else periodo_actual + 1
+  )
 
   pa = _validar_periodo_lectivo(session, periodo_actual, nivel)
   if not pa.activo:

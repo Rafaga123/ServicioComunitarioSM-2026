@@ -60,6 +60,7 @@ def crear_token_acceso(data: dict, version_tokens: int) -> str:
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
+
 def validar_token(
   token: str,
   session: Session,
@@ -146,6 +147,7 @@ def obtener_sesion_actual(
 
 def requerir_roles(*roles: RolesUsuario):
   """Devuelve una dependencia que exige uno de los roles indicados."""
+
   def dependencia(
     usuario_actual: Usuarios = Depends(obtener_usuario_actual),
   ) -> Usuarios:
@@ -246,8 +248,7 @@ def requerir_academico(
     raise HTTPException(
       status_code=status.HTTP_403_FORBIDDEN,
       detail=(
-        "Solo el administrador o el coordinador académico pueden "
-        "realizar esta acción"
+        "Solo el administrador o el coordinador académico pueden realizar esta acción"
       ),
     )
 

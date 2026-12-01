@@ -35,9 +35,7 @@ def crear_admin(session: Session, nombre: str, clave: str) -> None:
       "La transferencia se realiza desde la aplicación."
     )
 
-  existente = session.exec(
-    select(Usuarios).where(Usuarios.nombre == nombre)
-  ).first()
+  existente = session.exec(select(Usuarios).where(Usuarios.nombre == nombre)).first()
 
   if existente:
     raise SystemExit(f"El usuario '{nombre}' ya existe.")

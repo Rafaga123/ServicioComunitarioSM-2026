@@ -93,7 +93,10 @@ def test_catalogo_y_reutilizacion_en_postgresql(escenario_pg):
     escenario_pg.auth,
     escenario_pg.sesion,
   )
-  assert len(cliente.get("/api/catalogos/articulos", headers=auth("cond_escuela")).json()) == 52
+  assert (
+    len(cliente.get("/api/catalogos/articulos", headers=auth("cond_escuela")).json())
+    == 52
+  )
 
   cuerpo = {"periodo_lectivo": 2026, "nivel": "ESCUELA"}
   primera = cliente.post("/api/listados/nominas", json=cuerpo, headers=auth("admin"))

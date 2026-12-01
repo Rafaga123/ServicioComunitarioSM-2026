@@ -34,7 +34,9 @@ def listar_auditorias(
   """Devuelve una página de auditorías con los filtros indicados."""
   # El join evita una consulta adicional por fila al armar los DTO.
   consulta = select(Auditorias, Usuarios.nombre).join(
-    Usuarios, col(Auditorias.usuario_id) == col(Usuarios.id),)
+    Usuarios,
+    col(Auditorias.usuario_id) == col(Usuarios.id),
+  )
 
   if usuario is not None:
     consulta = consulta.where(col(Usuarios.nombre).ilike(f"%{usuario}%"))
@@ -66,15 +68,13 @@ def obtener_auditoria(
   """Devuelve una auditoría por su identificador."""
   auditoria = sesion.get(Auditorias, auditoria_id)
 
-
   if not auditoria:
     raise HTTPException(
-      status_code = status.HTTP_404_NOT_FOUND,
-      detail="Registro de auditoria no encontrado"
+      status_code=status.HTTP_404_NOT_FOUND,
+      detail="Registro de auditoria no encontrado",
     )
 
   usuario = sesion.get(Usuarios, auditoria.usuario_id)
-
 
   if not usuario:
     raise HTTPException(

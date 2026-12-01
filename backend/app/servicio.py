@@ -28,8 +28,7 @@ def resolver_host() -> str:
       return socket.gethostbyname(nombre)
     except OSError:
       print(
-        f"No se pudo resolver '{nombre}'; se usa la IP guardada "
-        f"({config.SERVICIO_IP})."
+        f"No se pudo resolver '{nombre}'; se usa la IP guardada ({config.SERVICIO_IP})."
       )
   return config.SERVICIO_IP or "127.0.0.1"
 

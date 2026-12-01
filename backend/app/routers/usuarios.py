@@ -66,11 +66,7 @@ def _validar_combinacion_rol_nivel(
       detail="Los roles de coordinador y secretaria requieren un nivel educativo",
     )
 
-  if (
-    rol == RolesUsuario.coordinador
-    and especialidad is None
-    and exigir_especialidad
-  ):
+  if rol == RolesUsuario.coordinador and especialidad is None and exigir_especialidad:
     raise HTTPException(
       status_code=status.HTTP_400_BAD_REQUEST,
       detail="El coordinador requiere una especialidad",
@@ -233,9 +229,7 @@ def actualizar_usuario(
     especialidad_final = None
     datos_actualizar["especialidad"] = None
   else:
-    especialidad_final = datos_actualizar.get(
-      "especialidad", usuario_db.especialidad
-    )
+    especialidad_final = datos_actualizar.get("especialidad", usuario_db.especialidad)
 
   # Los coordinadores creados antes de esta migración pueden no tener área.
   # Se les permite editar otros datos, pero cualquier cambio de rol o de área
@@ -284,9 +278,7 @@ def actualizar_usuario(
   # Clave, rol, nivel y especialidad afectan a la autenticación: sube la
   # versión y revoca TODAS las sesiones abiertas del usuario. El nombre solo
   # cambia la etiqueta visible y no cierra sesiones.
-  if any(
-    campo in cambios for campo in ("clave", "rol", "nivel", "especialidad")
-  ):
+  if any(campo in cambios for campo in ("clave", "rol", "nivel", "especialidad")):
     cambios["version_tokens"] = usuario_db.version_tokens + 1
 
   if not cambios:
