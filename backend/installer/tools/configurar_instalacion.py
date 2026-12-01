@@ -275,34 +275,36 @@ def preparar_bd(config: dict, password_app: str) -> None:
   rol = config["app_db_user"]
   base = config["postgres_db"]
 
-  with psycopg.connect(conninfo, autocommit=True) as conexion:
-    with conexion.cursor() as cursor:
-      cursor.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (rol,))
-      existe_rol = cursor.fetchone() is not None
-      if not existe_rol:
-        cursor.execute(
-          sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
-            sql.Identifier(rol), sql.Literal(password_app)
-          )
+  with (
+    psycopg.connect(conninfo, autocommit=True) as conexion,
+    conexion.cursor() as cursor,
+  ):
+    cursor.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (rol,))
+    existe_rol = cursor.fetchone() is not None
+    if not existe_rol:
+      cursor.execute(
+        sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+          sql.Identifier(rol), sql.Literal(password_app)
         )
-      else:
-        # Alinear siempre la clave del rol con la que se escribe en el .env.
-        # Si una instalación anterior generó una clave distinta, sin esto el
-        # servicio no podría conectarse y el instalador reportaría un error de
-        # PostgreSQL aunque las credenciales de administrador sean correctas.
-        cursor.execute(
-          sql.SQL("ALTER ROLE {} WITH LOGIN PASSWORD {}").format(
-            sql.Identifier(rol), sql.Literal(password_app)
-          )
+      )
+    else:
+      # Alinear siempre la clave del rol con la que se escribe en el .env.
+      # Si una instalación anterior generó una clave distinta, sin esto el
+      # servicio no podría conectarse y el instalador reportaría un error de
+      # PostgreSQL aunque las credenciales de administrador sean correctas.
+      cursor.execute(
+        sql.SQL("ALTER ROLE {} WITH LOGIN PASSWORD {}").format(
+          sql.Identifier(rol), sql.Literal(password_app)
         )
+      )
 
-      cursor.execute("SELECT 1 FROM pg_database WHERE datname = %s", (base,))
-      if not cursor.fetchone():
-        cursor.execute(
-          sql.SQL("CREATE DATABASE {} OWNER {}").format(
-            sql.Identifier(base), sql.Identifier(rol)
-          )
+    cursor.execute("SELECT 1 FROM pg_database WHERE datname = %s", (base,))
+    if not cursor.fetchone():
+      cursor.execute(
+        sql.SQL("CREATE DATABASE {} OWNER {}").format(
+          sql.Identifier(base), sql.Identifier(rol)
         )
+      )
 
   # PostgreSQL 15+ no permite crear objetos en public a usuarios que no sean
   # superusuarios, aunque sean dueños de la base. El instalador necesita crear
@@ -314,12 +316,14 @@ def preparar_bd(config: dict, password_app: str) -> None:
     password=config["postgres_admin_password"],
     dbname=base,
   )
-  with psycopg.connect(conninfo_app, autocommit=True) as conexion:
-    with conexion.cursor() as cursor:
-      cursor.execute(
-        sql.SQL("GRANT CREATE ON SCHEMA public TO {}").format(sql.Identifier(rol))
-      )
-      _transferir_propiedad_objetos(cursor, config["postgres_admin_user"], rol)
+  with (
+    psycopg.connect(conninfo_app, autocommit=True) as conexion,
+    conexion.cursor() as cursor,
+  ):
+    cursor.execute(
+      sql.SQL("GRANT CREATE ON SCHEMA public TO {}").format(sql.Identifier(rol))
+    )
+    _transferir_propiedad_objetos(cursor, config["postgres_admin_user"], rol)
 
 
 def _transferir_propiedad_objetos(cursor, administrador: str, rol: str) -> None:

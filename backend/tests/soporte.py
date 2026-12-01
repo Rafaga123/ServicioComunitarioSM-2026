@@ -10,7 +10,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 from sqlalchemy import event, inspect
-from sqlmodel import SQLModel, Session, create_engine, select
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.core.migraciones import aplicar_migraciones
 from app.core.semilla import sembrar_datos

@@ -14,16 +14,24 @@ from app.models.enums import EspecialidadCoordinador, NivelEducativo
 # Índices de apoyo (principalmente claves foráneas) que `create_all()` no crea.
 # Los nombres son estables para que `IF NOT EXISTS` baste en arranques repetidos.
 DDL_INDICES = (
-  "CREATE INDEX IF NOT EXISTS ix_asignaturas_docentes_id_docente "
-  "ON asignaturas_docentes (id_docente)",
-  "CREATE INDEX IF NOT EXISTS ix_secciones_id_docente_titular "
-  "ON secciones (id_docente_titular)",
+  (
+    "CREATE INDEX IF NOT EXISTS ix_asignaturas_docentes_id_docente "
+    "ON asignaturas_docentes (id_docente)"
+  ),
+  (
+    "CREATE INDEX IF NOT EXISTS ix_secciones_id_docente_titular "
+    "ON secciones (id_docente_titular)"
+  ),
   "CREATE INDEX IF NOT EXISTS ix_estudiantes_id_seccion ON estudiantes (id_seccion)",
-  "CREATE INDEX IF NOT EXISTS ix_estudiantes_id_representante "
-  "ON estudiantes (id_representante)",
-  "CREATE INDEX IF NOT EXISTS ix_estudiantes_vigentes "
-  "ON estudiantes (id_seccion) "
-  "WHERE fecha_eliminacion IS NULL AND fecha_egreso IS NULL",
+  (
+    "CREATE INDEX IF NOT EXISTS ix_estudiantes_id_representante "
+    "ON estudiantes (id_representante)"
+  ),
+  (
+    "CREATE INDEX IF NOT EXISTS ix_estudiantes_vigentes "
+    "ON estudiantes (id_seccion) "
+    "WHERE fecha_eliminacion IS NULL AND fecha_egreso IS NULL"
+  ),
   "CREATE INDEX IF NOT EXISTS ix_reportes_id_estudiante ON reportes (id_estudiante)",
   "CREATE INDEX IF NOT EXISTS ix_reportes_id_usuario ON reportes (id_usuario)",
   "CREATE INDEX IF NOT EXISTS ix_reportes_id_docente ON reportes (id_docente)",
@@ -36,19 +44,31 @@ DDL_INDICES = (
   "CREATE INDEX IF NOT EXISTS ix_horarios_id_bloque ON horarios (id_bloque)",
   "CREATE INDEX IF NOT EXISTS ix_horarios_id_asignatura ON horarios (id_asignatura)",
   "CREATE INDEX IF NOT EXISTS ix_horarios_id_docente ON horarios (id_docente)",
-  "CREATE UNIQUE INDEX IF NOT EXISTS uq_periodos_anio_nivel "
-  "ON periodos_lectivos (anio, nivel)",
+  (
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_periodos_anio_nivel "
+    "ON periodos_lectivos (anio, nivel)"
+  ),
   "CREATE INDEX IF NOT EXISTS ix_auditorias_usuario_id ON auditorias (usuario_id)",
-  "CREATE INDEX IF NOT EXISTS ix_documentos_generados_id_grado "
-  "ON documentos_generados (id_grado)",
-  "CREATE INDEX IF NOT EXISTS ix_documentos_generados_id_seccion "
-  "ON documentos_generados (id_seccion)",
-  "CREATE INDEX IF NOT EXISTS ix_documentos_generados_generado_por "
-  "ON documentos_generados (generado_por)",
-  "CREATE INDEX IF NOT EXISTS ix_tokens_revocados_usuario_id "
-  "ON tokens_revocados (usuario_id)",
-  "CREATE INDEX IF NOT EXISTS ix_documentos_firmas_documento_id "
-  "ON documentos_firmas (documento_id)",
+  (
+    "CREATE INDEX IF NOT EXISTS ix_documentos_generados_id_grado "
+    "ON documentos_generados (id_grado)"
+  ),
+  (
+    "CREATE INDEX IF NOT EXISTS ix_documentos_generados_id_seccion "
+    "ON documentos_generados (id_seccion)"
+  ),
+  (
+    "CREATE INDEX IF NOT EXISTS ix_documentos_generados_generado_por "
+    "ON documentos_generados (generado_por)"
+  ),
+  (
+    "CREATE INDEX IF NOT EXISTS ix_tokens_revocados_usuario_id "
+    "ON tokens_revocados (usuario_id)"
+  ),
+  (
+    "CREATE INDEX IF NOT EXISTS ix_documentos_firmas_documento_id "
+    "ON documentos_firmas (documento_id)"
+  ),
 )
 
 

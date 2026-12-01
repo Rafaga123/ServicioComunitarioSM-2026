@@ -133,10 +133,9 @@ def test_configurador_crea_bd_env_xml_y_admin(administrador_pg, tmp_path):
       password=env["POSTGRES_PASSWORD"],
       dbname=BASE,
     )
-    with psycopg.connect(conninfo_app) as conexion:
-      with conexion.cursor() as cursor:
-        cursor.execute("SELECT nombre FROM usuarios WHERE rol::text = 'administrador'")
-        assert cursor.fetchone()[0] == "admin"
+    with psycopg.connect(conninfo_app) as conexion, conexion.cursor() as cursor:
+      cursor.execute("SELECT nombre FROM usuarios WHERE rol::text = 'administrador'")
+      assert cursor.fetchone()[0] == "admin"
 
     # El configurador debe ser idempotente si se vuelve a ejecutar.
     segunda = subprocess.run(
@@ -155,9 +154,9 @@ def test_configurador_crea_bd_env_xml_y_admin(administrador_pg, tmp_path):
     assert segunda.returncode == 0, segunda.stderr
     assert json.loads(segunda.stdout.strip().splitlines()[-1])["admin_creado"] is False
   finally:
-    with psycopg.connect(_conninfo(administrador_pg), autocommit=True) as conexion:
-      with conexion.cursor() as cursor:
-        cursor.execute(
-          sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(BASE))
-        )
-        cursor.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(ROL)))
+    with (
+      psycopg.connect(_conninfo(administrador_pg), autocommit=True) as conexion,
+      conexion.cursor() as cursor,
+    ):
+      cursor.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(BASE)))
+      cursor.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(ROL)))
