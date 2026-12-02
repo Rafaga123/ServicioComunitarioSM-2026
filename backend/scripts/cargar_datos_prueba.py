@@ -4,6 +4,8 @@ Uso (desde la carpeta backend/ con el entorno virtual activo):
 
     python -m scripts.cargar_datos_prueba
     python -m scripts.cargar_datos_prueba --clave "OtraClave2026!"
+    python -m scripts.cargar_datos_prueba --limpiar
+    python -m scripts.cargar_datos_prueba --limpiar --si
     python -m scripts.cargar_datos_prueba --solo-reclasificar-docentes
     python -m scripts.cargar_datos_prueba --recrear-tablas
 
@@ -18,6 +20,7 @@ import os
 import re
 from pathlib import Path
 
+from sqlalchemy import inspect
 from sqlmodel import Session, SQLModel, select
 
 import app.models.enums as en
@@ -120,6 +123,48 @@ def cargar_horarios(
 ) -> dict[str, int]:
   datos = json.loads(ruta_json.read_text(encoding="utf-8"))
   return sembrar_horarios_desde_json(session, datos, actualizar_existentes)
+
+
+def limpiar_tablas(session: Session) -> int:
+  """Vacía todas las tablas conocidas y reinicia sus secuencias.
+
+  En PostgreSQL usa un único `TRUNCATE ... RESTART IDENTITY CASCADE`, que es
+  transaccional y no toca el esquema, las extensiones ni los tipos enum. En
+  SQLite (solo pruebas) borra las filas de hijas a padres porque no tiene
+  `TRUNCATE`.
+  """
+  inspector = inspect(session.connection())
+  tablas = [
+    tabla
+    for tabla in SQLModel.metadata.sorted_tables
+    if inspector.has_table(tabla.name)
+  ]
+  if not tablas:
+    return 0
+
+  if session.get_bind().dialect.name == "postgresql":
+    nombres = ", ".join(f'"{tabla.name}"' for tabla in tablas)
+    session.connection().exec_driver_sql(
+      f"TRUNCATE TABLE {nombres} RESTART IDENTITY CASCADE"
+    )
+  else:
+    for tabla in reversed(tablas):
+      session.execute(tabla.delete())
+
+  session.commit()
+  return len(tablas)
+
+
+def confirmar_destruccion(accion: str) -> bool:
+  """Pide una confirmación explícita antes de borrar datos."""
+  print(f"ADVERTENCIA: {accion}")
+  url = engine.url
+  print(f"Base de datos: {url.host}:{url.port}/{url.database}")
+  try:
+    respuesta = input("Escribe SI para continuar: ").strip().upper()
+  except EOFError:
+    return False
+  return respuesta == "SI"
 
 
 def reclasificar_docentes_sin_materias(session: Session) -> dict[str, int]:
@@ -268,21 +313,58 @@ def main() -> None:
     help="Pasa a ESCUELA los docentes sin asignaturas ni horarios activos y sale.",
   )
   parser.add_argument(
+    "--limpiar",
+    action="store_true",
+    help=(
+      "Borra todas las filas de las tablas y reinicia los IDs antes de cargar. "
+      "Conserva el esquema, las migraciones y los tipos enum."
+    ),
+  )
+  parser.add_argument(
+    "--si",
+    action="store_true",
+    help="No pide confirmación para --limpiar ni para --recrear-tablas.",
+  )
+  parser.add_argument(
     "--recrear-tablas",
     action="store_true",
     help="ADVERTENCIA: borra todas las tablas y sus datos antes de cargar.",
   )
   args = parser.parse_args()
 
+  if args.limpiar and args.recrear_tablas:
+    parser.error("--limpiar no puede combinarse con --recrear-tablas")
+  if args.limpiar and args.solo_reclasificar_docentes:
+    parser.error("--limpiar no puede combinarse con --solo-reclasificar-docentes")
   if args.solo_reclasificar_docentes and args.recrear_tablas:
     parser.error(
       "--solo-reclasificar-docentes no puede combinarse con --recrear-tablas"
     )
 
+  if not args.solo_reclasificar_docentes:
+    faltantes = [str(ruta) for ruta in (args.sql, args.json) if not ruta.is_file()]
+    if faltantes:
+      parser.error("Faltan datos locales de nóminas: " + ", ".join(faltantes))
+
+  if (args.limpiar or args.recrear_tablas) and not args.si:
+    accion = (
+      "se van a borrar todas las filas de las tablas antes de cargar."
+      if args.limpiar
+      else "se van a borrar todas las tablas y sus datos antes de cargar."
+    )
+    if not confirmar_destruccion(accion):
+      print("Cancelado.")
+      return
+
   if args.recrear_tablas:
     print("ADVERTENCIA: --recrear-tablas borra todas las tablas y sus datos.")
     SQLModel.metadata.drop_all(engine)
   create_db_tables()
+
+  if args.limpiar:
+    with Session(engine) as session:
+      tablas = limpiar_tablas(session)
+    print(f"Base limpia: {tablas} tablas vaciadas y secuencias reiniciadas.")
 
   if args.solo_reclasificar_docentes:
     with Session(engine) as session:
