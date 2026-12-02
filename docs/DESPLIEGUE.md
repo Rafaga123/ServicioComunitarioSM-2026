@@ -167,10 +167,25 @@ La URL que deben abrir las clientas queda en `C:\ServicioComunitario\datos\acces
 http://servidor-servicio:8000
 ```
 
+### Cargar nóminas desde un pendrive
+
+El repositorio incluye `backend/scripts/cargar_nominas_usb.cmd`. Para usarlo:
+
+1. Copiar el `.cmd` a la raíz del pendrive, en la misma carpeta que `nominas/`.
+2. Ejecutarlo con la cuenta que instaló el sistema o como administrador. El `.env` de producción solo lo pueden leer esas cuentas.
+3. Escribir `SI` cuando pida confirmación.
+
+El `.cmd` usa el `.venv` instalado y ejecuta el `cargar_datos_produccion.py` que está junto a él, pasándole `--app-dir` para que encuentre el paquete `app` del layout instalado. Lee `C:\ServicioComunitario\datos\.env`; no copia código ni crea usuarios de prueba. Detecta la carpeta de datos desde `HKLM\Software\ServicioComunitario` y, si la instalación está en otra ruta, se le puede indicar `SERVICIO_APP_DIR` antes de ejecutarlo. Si los archivos no están junto al `.cmd`, también se pueden arrastrar el SQL y el JSON sobre él. El resultado queda en `C:\ServicioComunitario\datos\logs\carga_nominas.log` (o en `%TEMP%` si esa carpeta no es escribible).
+
+> El instalador deja el paquete `app` en `{app}\app`, así que no hay que ejecutar `python -m scripts.cargar_datos_produccion` desde esa carpeta: `app` queda fuera del `sys.path` y falla con `No module named 'app'`. El script del pendrive incluye `_bootstrap_app()` y `--app-dir` para resolverlo, y el `.cmd` lo invoca directamente.
+
+Antes de cargar conviene detener el servicio y tener una copia de seguridad de la base. El pendrive contiene datos personales de estudiantes: debe cifrarse y mantenerse bajo control. Este cargador es solo para producción; para pruebas locales usar `scripts.cargar_datos_prueba.py` y nunca `--recrear-tablas` en producción.
+
 ## Actualizaciones y desinstalación
 
 - Al volver a ejecutar `setup.exe`, se detiene el servicio, se reemplaza el código y la SPA, y se conserva la carpeta de datos. El `.env` y sus secretos no se sobrescriben; si ya existe un administrador, no se crea otro.
 - El menú *Estado del servicio* abre `services.msc`; el nombre del servicio es `servicio-comunitario-sm`.
+- El acceso directo **Servicio Comunitario** del escritorio inicia el servicio si está detenido (por ejemplo, después de *Salir* en la bandeja) y luego abre la URL. Así se puede volver a abrir el sistema sin reiniciar sesión.
 - Al desinstalar se detiene y quita el servicio. Se pregunta si además se debe borrar la carpeta de datos (incluye `.env`, PDFs y adjuntos).
 
 ## Verificación rápida

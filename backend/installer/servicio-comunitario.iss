@@ -77,10 +77,10 @@ Name: {group}\Estado del servicio; Filename: {sys}\services.msc; Comment: Ver el
 Name: {group}\Desinstalar; Filename: {uninstallexe}; IconFilename: {app}\app\assets\logo_santa_marta.ico; IconIndex: 0
 
 [Run]
-Filename: {app}\tools\abrir.cmd; Parameters: "{code:GetDataDir}"; Description: Abrir Servicio Comunitario; Flags: nowait postinstall skipifsilent
-; Arranca el icono en la sesión del usuario apenas termina la instalación,
-; sin exigir cerrar sesión. runasoriginaluser evita que quede elevado.
-Filename: {#BandejaExe}; Parameters: {#BandejaArgs}; Description: Mostrar icono en la bandeja; Flags: nowait postinstall skipifsilent runasoriginaluser
+; abrir.cmd ya se encarga de arrancar/reabrir la bandeja; no se agrega otra
+; entrada [Run] para la bandeja o se abrirían dos iconos al instalar.
+; runasoriginaluser evita que el icono y el navegador queden elevados.
+Filename: {app}\tools\abrir.cmd; Parameters: "{code:GetDataDir}"; Description: Abrir Servicio Comunitario; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
 ; Cerramos el icono antes de borrar el EXE (si no, queda en la bandeja).
