@@ -93,14 +93,19 @@ C:\ServicioComunitario\datos\logs\carga_nominas.log
 ### Resultado esperado
 
 - No aparece `ModuleNotFoundError: No module named 'app'`.
-- Al final del log se lee `Carga finalizada correctamente.`
+- Al final del log se lee `Carga finalizada.`; la consola del `.cmd` agrega
+  `Carga finalizada correctamente.`
 - El `.cmd` muestra el resumen de la carga (catálogo, SQL, horarios, docentes).
 
 ### Prueba rápida del bootstrap (sin cargar datos)
 
 ```bat
+set "SERVICIO_ENV_FILE=C:\ServicioComunitario\datos\.env"
 "C:\Program Files\ServicioComunitario\app\.venv\Scripts\python.exe" "RUTA_DEL_PENDRIVE\cargar_datos_produccion.py" --app-dir "C:\Program Files\ServicioComunitario\app" --help
 ```
+
+`SERVICIO_ENV_FILE` es necesario incluso para `--help`: al importar la app se
+valida el `.env` (por ejemplo `SECRET_KEY`).
 
 Si imprime `--sql`, `--json`, `--app-dir`, etc. sin error, el bootstrap funciona.
 
@@ -177,7 +182,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\ServicioCo
 - [ ] Ejecutar con la cuenta del instalador/administrador.
 - [ ] Confirmar con `SI`.
 - [ ] Verificar que el log no tenga `ModuleNotFoundError`.
-- [ ] Verificar `Carga finalizada correctamente.`
+- [ ] Verificar en el log `Carga finalizada.` (la consola muestra
+      `Carga finalizada correctamente.`).
 - [ ] Copiar `abrir.cmd` a `C:\Program Files\ServicioComunitario\tools\`
       (o reconstruir `setup.exe`).
 - [ ] Desde la bandeja, elegir **Salir**.

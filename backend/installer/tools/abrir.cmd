@@ -17,7 +17,9 @@ REM Usuarios en la instalacion, por eso no hace falta elevar.
 
 REM Reabre el icono de bandeja si no esta corriendo. Es opcional, pero evita
 REM que el usuario tenga que cerrar sesion para recuperarlo tras "Salir".
-tasklist /FI "IMAGENAME eq ServicioComunitarioBandeja.exe" 2>nul | find /I "ServicioComunitarioBandeja.exe" >nul
+REM /FO CSV evita que tasklist trunque el nombre de la imagen a 25 caracteres,
+REM lo que hacia que esta comprobacion nunca encontrara la bandeja abierta.
+tasklist /FI "IMAGENAME eq ServicioComunitarioBandeja.exe" /FO CSV /NH 2>nul | find /I "ServicioComunitarioBandeja.exe" >nul
 if errorlevel 1 if exist "%~dp0..\ServicioComunitarioBandeja.exe" (
   start "" "%~dp0..\ServicioComunitarioBandeja.exe" "%DATOS%"
 )
