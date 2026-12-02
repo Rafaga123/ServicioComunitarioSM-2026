@@ -209,6 +209,8 @@ ServicioComunitarioSM-2026/
 │   │   └── main.py                # Registro de routers, CORS y /health
 │   ├── scripts/
 │   │   ├── cargar_datos_prueba.py # Cargador único de nóminas + usuarios
+│   │   ├── cargar_datos_produccion.py  # Carga sin usuarios de prueba
+│   │   ├── cargar_nominas_usb.cmd      # Lanzador para pendrive (ver DESPLIEGUE)
 │   │   ├── crear_admin.py         # Administrador inicial
 │   │   ├── normalizar_textos_auditoria.py  # Backfill de textos legibles
 │   │   ├── regenerar_horarios_pdf.py       # Reemplaza los PDF de horarios
@@ -1178,7 +1180,7 @@ Carga completa en un solo comando, desde `backend/` y con la configuración de `
 .\.venv\Scripts\python.exe -m scripts.cargar_datos_prueba
 ```
 
-El cargador crea las tablas y la semilla base si faltan, y ejecuta en orden jerárquico: periodo → docentes → secciones → representantes → estudiantes → asignaturas → vínculos docentes → horarios → reclasificación de docentes sin materias → usuarios. Es idempotente: puede ejecutarse las veces que haga falta sin duplicar registros. Acepta `--sql`, `--json`, `--clave`, `--no-actualizar-horarios`, `--solo-reclasificar-docentes` y `--recrear-tablas`.
+El cargador crea las tablas y la semilla base si faltan, y ejecuta en orden jerárquico: periodo → docentes → secciones → representantes → estudiantes → asignaturas → vínculos docentes → horarios → reclasificación de docentes sin materias → usuarios. Es idempotente: puede ejecutarse las veces que haga falta sin duplicar registros. Acepta `--sql`, `--json`, `--clave`, `--no-actualizar-horarios`, `--limpiar`, `--si`, `--solo-reclasificar-docentes` y `--recrear-tablas`.
 
 La reclasificación pasa a `ESCUELA` los docentes activos de `LICEO` que no tienen vínculos de asignatura ni horarios activos y no son titulares de una sección de liceo. Para aplicar solo ese ajuste sin recargar el resto:
 
@@ -1186,13 +1188,21 @@ La reclasificación pasa a `ESCUELA` los docentes activos de `LICEO` que no tien
 .\.venv\Scripts\python.exe -m scripts.cargar_datos_prueba --solo-reclasificar-docentes
 ```
 
+Para volver al estado base sin borrar el esquema (lo recomendado para pruebas repetidas):
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.cargar_datos_prueba --limpiar
+```
+
+`--limpiar` ejecuta `TRUNCATE TABLE ... RESTART IDENTITY CASCADE` sobre todas las tablas de la app, conserva extensiones, tipos enum y migraciones, reinicia los IDs y vuelve a cargar semilla, nóminas, horarios y usuarios de prueba. Pide confirmación explícita; `--si` la omite para ejecuciones automatizadas. **No usar este flag contra la base de producción.**
+
 Si la base viene de una versión anterior del esquema, `create_all()` no agrega columnas a tablas ya existentes (por ejemplo, falta `estudiantes.fecha_egreso`). Para esos casos, y **solo cuando la base pueda perderse**, usar:
 
 ```powershell
 .\.venv\Scripts\python.exe -m scripts.cargar_datos_prueba --recrear-tablas
 ```
 
-Ese flag hace `drop_all()` antes de crear las tablas y cargar; borra todos los datos de las 17 tablas.
+Ese flag hace `drop_all()` antes de crear las tablas y cargar; borra todos los datos de las 18 tablas.
 
 Usuarios creados por el cargador (todos con la clave de prueba `Prueba123*`, sobreescribible con `--clave` o la variable `CLAVE_PRUEBA`):
 
