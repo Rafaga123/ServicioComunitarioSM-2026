@@ -8,7 +8,6 @@ import { obtenerSeccion } from '@/services/secciones'
 import { listarArticulos } from '@/services/catalogos'
 import {
   CATEGORIAS_REPORTE,
-  etiquetaGravedad,
   REGLAMENTOS_REPORTE,
 } from '@/services/reportes'
 import {
@@ -292,26 +291,20 @@ watch(esConductual, (conductual) => {
   if (!conductual) {
     formulario.articulo = ''
     formulario.reglamento = ''
+    return
   }
+  // En conductual la gravedad filtra los artículos disponibles; si el reporte
+  // venía de edición se respeta el valor cargado.
+  if (!formulario.articulo) formulario.gravedad = 'LEVE'
 })
 
 watch(() => formulario.gravedad, () => {
   const seleccionado = articulos.value.find(
     (articulo) => String(articulo.id) === String(formulario.articulo),
   )
+  // El backend exige que la gravedad coincida con la del artículo.
   if (seleccionado && seleccionado.gravedad !== formulario.gravedad) {
     formulario.articulo = ''
-  }
-})
-
-watch(() => formulario.articulo, () => {
-  const seleccionado = articulos.value.find(
-    (articulo) => String(articulo.id) === String(formulario.articulo),
-  )
-  // En conductual la gravedad la define el artículo; el backend exige que
-  // coincidan. En académico la gravedad la elige el coordinador.
-  if (esConductual.value && seleccionado) {
-    formulario.gravedad = seleccionado.gravedad
   }
 })
 
@@ -729,6 +722,32 @@ function enviarFormulario() {
           </div>
         </div>
 
+        <fieldset class="severity-fieldset">
+          <legend class="severity-legend">
+            Gravedad del incidente <span class="required">*</span>
+          </legend>
+          <div class="severity-row">
+            <label
+              v-for="nivel in [
+                { valor: 'LEVE', texto: 'Leve', detalle: 'Falta menor' },
+                { valor: 'GRAVE', texto: 'Grave', detalle: 'Falta mayor' },
+              ]"
+              :key="nivel.valor"
+              :class="claseSeveridad(nivel.valor)"
+            >
+              <input
+                v-model="formulario.gravedad"
+                class="visually-hidden"
+                type="radio"
+                name="gravedad"
+                :value="nivel.valor"
+              />
+              <span class="severity-title">{{ nivel.texto }}</span>
+              <span class="severity-note">{{ nivel.detalle }}</span>
+            </label>
+          </div>
+        </fieldset>
+
         <div class="form-grid form-grid--incident">
           <label class="form-field">
             <span>Tipo de reporte <span class="required">*</span></span>
@@ -831,35 +850,6 @@ function enviarFormulario() {
             Reintentar
           </button>
         </p>
-
-        <div v-if="esConductual" class="info-box">
-          Gravedad: <strong>{{ etiquetaGravedad(formulario.gravedad) }}</strong> · definida por el artículo seleccionado.
-        </div>
-        <fieldset v-else class="severity-fieldset">
-          <legend class="severity-legend">
-            Gravedad del incidente <span class="required">*</span>
-          </legend>
-          <div class="severity-row">
-            <label
-              v-for="nivel in [
-                { valor: 'LEVE', texto: 'Leve', detalle: 'Falta menor' },
-                { valor: 'GRAVE', texto: 'Grave', detalle: 'Falta mayor' },
-              ]"
-              :key="nivel.valor"
-              :class="claseSeveridad(nivel.valor)"
-            >
-              <input
-                v-model="formulario.gravedad"
-                class="visually-hidden"
-                type="radio"
-                name="gravedad"
-                :value="nivel.valor"
-              />
-              <span class="severity-title">{{ nivel.texto }}</span>
-              <span class="severity-note">{{ nivel.detalle }}</span>
-            </label>
-          </div>
-        </fieldset>
       </section>
 
       <section class="form-card">
@@ -1287,6 +1277,13 @@ function enviarFormulario() {
   font-weight: 600;
 }
 
+.field-hint {
+  color: var(--ink-faint);
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
 .field-error--spaced {
   margin-top: 10px;
 }
@@ -1417,18 +1414,8 @@ function enviarFormulario() {
 }
 
 /* ───────────── Gravedad ───────────── */
-.info-box {
-  margin-top: 12px;
-  padding: 8px 11px;
-  border: 1px solid rgba(48, 75, 188, 0.1);
-  border-radius: var(--radius-sm);
-  background: #eef1fa;
-  color: #253d9f;
-  font-size: 11.5px;
-}
-
 .severity-fieldset {
-  margin: 12px 0 0;
+  margin: 12px 0 14px;
   padding: 0;
   border: 0;
 }
