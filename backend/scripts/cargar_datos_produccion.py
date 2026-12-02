@@ -49,9 +49,7 @@ def _bootstrap_app() -> None:
     elif arg.startswith("--app-dir="):
       candidatos.append(Path(arg.split("=", 1)[1]))
 
-  for padre in Path(sys.executable).resolve().parents:
-    candidatos.append(padre)
-
+  candidatos.extend(Path(sys.executable).resolve().parents)
   candidatos.extend(
     [
       Path(r"C:\Program Files\ServicioComunitario"),
@@ -86,10 +84,10 @@ def _bootstrap_app() -> None:
 
 _bootstrap_app()
 
-from sqlmodel import Session, SQLModel  # noqa: E402
+from sqlmodel import Session, SQLModel
 
-from app.models.session import create_db_tables, engine  # noqa: E402
-from scripts.cargar_datos_prueba import (  # noqa: E402
+from app.models.session import create_db_tables, engine
+from scripts.cargar_datos_prueba import (
   RUTA_JSON,
   RUTA_SQL,
   cargar_datos_prueba,
