@@ -63,6 +63,12 @@ const router = createRouter({
           component: () => import('@/views/PromocionEscolarView.vue'),
           meta: { title: 'Promoción Escolar' },
         },
+        {
+          path: 'ayuda',
+          name: 'ayuda',
+          component: () => import('@/views/AyudaView.vue'),
+          meta: { title: 'Ayuda' },
+        },
       ],
     },
     { path: '/:pathMatch(.*)*', redirect: '/dashboard' },
