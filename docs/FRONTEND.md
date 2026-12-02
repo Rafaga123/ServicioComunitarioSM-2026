@@ -18,6 +18,7 @@ Esta guía resume cómo conectarse a la API. El detalle del backend está en [`B
   - Secretaría: Dashboard, Pases, Gestión (solo lectura).
   - Coordinador académico: Dashboard, Reportes, Gestión (editable) y Promoción de su nivel.
   - Coordinador conductual: Dashboard y Reportes. No accede a Gestión ni a Promoción.
+- Ayuda: disponible para todos los roles desde el botón «Ayuda» de la barra superior. La página explica los módulos y procesos que el rol puede abrir y filtra el contenido por módulo, rol, especialidad y nivel, así que no muestra tareas ajenas a la sesión.
 - Inactividad: la sesión se cierra sola después de 15 minutos sin interacción. Al volver a la pestaña (`visibilitychange`) también se comprueba el tiempo.
 - El enlace de recuperación de contraseña está deshabilitado: desde "Mi cuenta" se cambia el nombre de usuario y la clave propia (al guardar la clave se cierra la sesión y se pide login) y, si un usuario olvidó la suya, el administrador puede restablecerla desde la acción "Restablecer clave" del listado de usuarios.
 
