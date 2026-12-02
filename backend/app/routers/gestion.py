@@ -431,10 +431,10 @@ def obtener_resumen_gestion(
 RESPUESTAS_CIERRE = {
   status.HTTP_400_BAD_REQUEST: {
     "description": (
-      "El periodo actual no está activo o ya está cerrado; el periodo "
-      "siguiente debe ser mayor y no estar cerrado; no existe el grado "
-      "destino en el catálogo; o algún estudiante retenido no existe, está "
-      "eliminado, ya egresó o no pertenece al nivel y período."
+      "El periodo actual no está activo; el periodo siguiente debe ser mayor "
+      "y no estar cerrado; no existe el grado destino en el catálogo; o algún "
+      "estudiante retenido no existe, está eliminado, ya egresó o no "
+      "pertenece al nivel y período."
     )
   },
   status.HTTP_403_FORBIDDEN: {
@@ -442,7 +442,10 @@ RESPUESTAS_CIERRE = {
   },
   status.HTTP_404_NOT_FOUND: {"description": "Periodo lectivo no encontrado"},
   status.HTTP_409_CONFLICT: {
-    "description": "El periodo ya fue cerrado por otra solicitud"
+    "description": (
+      "El periodo actual ya estaba cerrado al empezar la solicitud o lo cerró "
+      "otra petición de forma concurrente"
+    )
   },
   status.HTTP_500_INTERNAL_SERVER_ERROR: {
     "description": "No se encontró la sección destino para promover un estudiante"

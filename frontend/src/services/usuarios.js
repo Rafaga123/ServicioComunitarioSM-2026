@@ -7,7 +7,7 @@
 //   DELETE /usuarios/{id}                         -> 204                    (solo ADMIN)
 //   POST   /usuarios/{id}/transferir-admin        -> PeticionUsuario        (solo ADMIN)
 //   PUT    /usuarios/me/clave                     -> 204 (clave del propio usuario)
-//   PUT    /usuarios/me/datos                     -> PeticionUsuario (pendiente en backend)
+//   PUT    /usuarios/me/datos                     -> PeticionUsuario (nombre propio)
 //
 // La API no permite buscar por nombre de usuario, así que el listado completo
 // se usa para filtrar en cliente. El reset de la clave de otro usuario se hace
@@ -175,8 +175,9 @@ export async function transferirAdmin(id) {
 }
 
 /**
- * Actualiza los datos de la propia cuenta.
- * Contrato pendiente de implementar en el backend: PUT /usuarios/me/datos.
+ * Actualiza el nombre de la propia cuenta.
+ * PUT /usuarios/me/datos -> PeticionUsuario. No cambia rol, nivel,
+ * especialidad ni version_tokens, y no cierra la sesión.
  */
 export async function actualizarMisDatos({ nombre }) {
   return aUsuario(

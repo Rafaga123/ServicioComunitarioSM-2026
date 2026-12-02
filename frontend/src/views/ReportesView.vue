@@ -1,10 +1,15 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  onBeforeRouteLeave,
+  onBeforeRouteUpdate,
+  useRoute,
+  useRouter,
+} from 'vue-router'
 import ReporteFicha from '@/components/reportes/ReporteFicha.vue'
 import ReporteIncidente from '@/components/reportes/ReporteIncidente.vue'
 import { nomEst } from '@/components/gestion-academica/helpers'
-import { etiquetaNivel } from '@/services/auth'
+import { esAdministrador, etiquetaNivel } from '@/services/auth'
 import { buscarEstudiantes, obtenerEstudiante } from '@/services/estudiantes'
 import {
   actualizarReporte,
@@ -36,7 +41,17 @@ const filtros = ref({
   idEstudiante: null,
   gravedad: '',
   categoria: '',
+  nivel: '',
 })
+
+const hayFiltros = computed(() =>
+  Boolean(
+    filtros.value.idEstudiante
+      || filtros.value.gravedad
+      || filtros.value.categoria
+      || filtros.value.nivel,
+  ),
+)
 
 // Buscador on-demand: el backend no filtra reportes por texto de estudiante,
 // así que se resuelve el id con /estudiantes/buscar y se filtra por id en el
@@ -68,6 +83,11 @@ const cargandoEdicion = ref(false)
 const errorEdicion = ref('')
 const idEliminando = ref(null)
 
+const formularioRef = ref(null)
+const fichaEstado = ref(null)
+const modalEliminar = ref(null)
+let permitirNavegacion = false
+
 const claseCelda = 'whitespace-nowrap border-b border-[#e1e3e7] px-[10px] py-[11px]'
 const claseEncabezado = `${claseCelda} font-bold`
 
@@ -75,6 +95,25 @@ let solicitudCarga = 0
 let temporizadorFiltros = null
 let temporizadorEstudiante = null
 let solicitudEstudiante = 0
+
+// El formulario avisa cuando tiene cambios sin guardar. Se usa tanto en los
+// botones de la vista como en los guards de vue-router para no perder ediciones
+// al navegar por el menú o al cerrar la pestaña.
+function confirmarSalidaFormulario() {
+  if (permitirNavegacion || !formularioRef.value?.hayCambiosSinGuardar) return true
+  return window.confirm(
+    'Tienes cambios sin guardar en el reporte. ¿Deseas salir de todos modos?',
+  )
+}
+
+onBeforeRouteUpdate(() => confirmarSalidaFormulario())
+onBeforeRouteLeave(() => confirmarSalidaFormulario())
+
+watch(idEliminando, async (id) => {
+  if (!id) return
+  await nextTick()
+  modalEliminar.value?.focus()
+})
 
 async function cargarReportes() {
   const solicitud = ++solicitudCarga
@@ -88,6 +127,7 @@ async function cargarReportes() {
       idEstudiante: filtros.value.idEstudiante || undefined,
       gravedad: filtros.value.gravedad || undefined,
       categoria: filtros.value.categoria || undefined,
+      nivel: filtros.value.nivel || undefined,
     })
     if (solicitud !== solicitudCarga) return
     reportes.value = respuesta.items
@@ -122,7 +162,7 @@ function irPagina(n) {
 }
 
 watch(
-  () => [filtros.value.gravedad, filtros.value.categoria],
+  () => [filtros.value.gravedad, filtros.value.categoria, filtros.value.nivel],
   () => {
     paginaActual.value = 1
     clearTimeout(temporizadorFiltros)
@@ -216,6 +256,18 @@ function limpiarEstudianteFiltro() {
   }
 }
 
+function limpiarFiltros() {
+  clearTimeout(temporizadorEstudiante)
+  solicitudEstudiante += 1
+  terminoEstudiante.value = ''
+  resultadosEstudiante.value = []
+  estudianteSeleccionado.value = null
+  errorBusquedaEstudiante.value = ''
+  filtros.value = { idEstudiante: null, gravedad: '', categoria: '', nivel: '' }
+  paginaActual.value = 1
+  cargarReportes()
+}
+
 async function cargarFicha(id) {
   reporteFicha.value = null
   estudianteFicha.value = null
@@ -223,6 +275,8 @@ async function cargarFicha(id) {
   if (!id) return
 
   cargandoFicha.value = true
+  await nextTick()
+  fichaEstado.value?.focus()
   try {
     const reporte = await obtenerReporte(id)
     reporteFicha.value = reporte
@@ -281,7 +335,11 @@ function irEditar(id) {
 }
 
 function volverListado() {
-  router.push({ name: 'reportes' })
+  if (!confirmarSalidaFormulario()) return
+  permitirNavegacion = true
+  router.push({ name: 'reportes' }).finally(() => {
+    permitirNavegacion = false
+  })
 }
 
 function abrirFicha(id) {
@@ -298,9 +356,14 @@ function formatearFecha(fecha) {
   const dia = String(fecha ?? '').slice(0, 10)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return '—'
   const meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
-  const [, mes, anioDia] = dia.split('-')
-  return `${Number(anioDia)} ${meses[Number(mes) - 1] || mes}`
+  const [anio, mes, numeroDia] = dia.split('-')
+  return `${Number(numeroDia)} ${meses[Number(mes) - 1] || mes} ${anio}`
 }
+
+const claseTipo = (categoria) =>
+  categoria === 'ACADEMICO'
+    ? 'border-[#b7d8c6] bg-[#eef7f1] text-[#285d3b]'
+    : 'border-[#c3cdf3] bg-[#eef1fa] text-[#253d9f]'
 
 function claseGravedad(gravedad) {
   return gravedad === 'GRAVE'
@@ -375,7 +438,10 @@ async function guardarReporte(datos) {
 
     await cargarReportes()
     exito.value = `Reporte #${guardado.id} ${id ? 'actualizado' : 'registrado'}.${avisoAdjunto}`
-    router.push({ name: 'reportes', query: { ver: String(guardado.id) } })
+    permitirNavegacion = true
+    router.push({ name: 'reportes', query: { ver: String(guardado.id) } }).finally(() => {
+      permitirNavegacion = false
+    })
   } catch (e) {
     error.value = e?.message || 'No se pudo guardar el reporte.'
   } finally {
@@ -418,55 +484,76 @@ async function eliminarReporteConfirmado() {
     </p>
 
     <div v-if="vista === 'listado'" class="flex flex-col gap-4">
-      <header
-        class="grid grid-cols-2 items-end gap-3 md:grid-cols-3 xl:grid-cols-4"
-        aria-label="Filtros de reportes"
-      >
-        <div class="relative grid min-w-0 gap-1.5 text-xs font-semibold text-[#414752]">
-          <label for="filtro-estudiante">Buscar estudiante</label>
-          <input
-            id="filtro-estudiante"
-            v-model="terminoEstudiante"
-            type="search"
-            autocomplete="off"
-            placeholder="Cédula, nombre o apellido"
-            class="min-h-[42px] w-full rounded-md border border-[#aeb2b8] bg-white px-2.5 py-2 text-sm text-[#242a35] focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-[#3454c5]"
-          />
-          <button
-            v-if="terminoEstudiante || estudianteSeleccionado"
-            type="button"
-            class="absolute top-[30px] right-2 text-[11px] font-bold text-[#5b6a72] underline"
-            @click="limpiarEstudianteFiltro"
-          >
-            Limpiar
-          </button>
-          <ul
-            v-if="resultadosEstudiante.length"
-            class="absolute top-full left-0 z-30 mt-1 max-h-64 w-full divide-y divide-[#e3e8ee] overflow-y-auto rounded-xl border border-[#e3e8ee] bg-white shadow-xl"
-          >
-            <li v-for="est in resultadosEstudiante" :key="est.id">
-              <button
-                type="button"
-                class="flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left transition hover:bg-[#eef3fb]"
-                @click="seleccionarEstudianteFiltro(est)"
-              >
-                <span class="text-sm font-semibold text-[#1b2a2f]">{{ nomEst(est) }}</span>
-                <span class="text-xs text-[#59606c]">
-                  V-{{ est.cedula }} · {{ etiquetaNivel(est.nivel) }}
-                </span>
-              </button>
-            </li>
-          </ul>
-          <p v-if="errorBusquedaEstudiante" role="alert" class="mt-1 text-[11px] font-semibold text-[#8a1c14]">
-            {{ errorBusquedaEstudiante }}
-          </p>
-          <p v-else-if="buscandoEstudiante" role="status" class="mt-1 text-[11px] text-[#5b6a72]">
-            Buscando…
-          </p>
-          <p v-else-if="estudianteSeleccionado" role="status" class="mt-1 text-[11px] font-semibold text-[#285d3b]">
-            Filtrando por {{ nomEst(estudianteSeleccionado) }}
+      <header class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p class="m-0 text-xs font-bold uppercase tracking-wide text-[#5b6a72]">Reportes</p>
+          <h1 class="m-0 text-[22px] font-bold text-[#233E47]">Historial de reportes</h1>
+          <p class="mt-1 m-0 text-xs text-[#777d87]">
+            {{ totalReportes }} {{ totalReportes === 1 ? 'reporte registrado' : 'reportes registrados' }}
           </p>
         </div>
+        <button
+          type="button"
+          class="min-h-[42px] cursor-pointer whitespace-nowrap rounded-md border border-[#304bbc] bg-[#304bbc] px-4 text-sm font-bold text-white hover:bg-[#253d9f]"
+          @click="irNuevo"
+        >
+          + Nuevo reporte
+        </button>
+      </header>
+
+      <section
+        class="rounded-[9px] border border-[#c8cbd1] bg-white p-4 shadow-sm"
+        aria-label="Filtros de reportes"
+      >
+        <div
+          class="grid grid-cols-2 items-end gap-3"
+          :class="esAdministrador ? 'md:grid-cols-5' : 'md:grid-cols-4'"
+        >
+          <div class="relative col-span-2 grid min-w-0 gap-1.5 text-xs font-semibold text-[#414752]">
+            <label for="filtro-estudiante">Buscar estudiante</label>
+            <input
+              id="filtro-estudiante"
+              v-model="terminoEstudiante"
+              type="search"
+              autocomplete="off"
+              placeholder="Cédula, nombre o apellido"
+              class="min-h-[42px] w-full rounded-md border border-[#aeb2b8] bg-white px-2.5 py-2 text-sm text-[#242a35] focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-[#3454c5]"
+            />
+            <button
+              v-if="terminoEstudiante || estudianteSeleccionado"
+              type="button"
+              class="absolute top-[30px] right-2 text-[11px] font-bold text-[#5b6a72] underline"
+              @click="limpiarEstudianteFiltro"
+            >
+              Limpiar
+            </button>
+            <ul
+              v-if="resultadosEstudiante.length"
+              class="absolute top-full left-0 z-30 mt-1 max-h-64 w-full divide-y divide-[#e3e8ee] overflow-y-auto rounded-xl border border-[#e3e8ee] bg-white shadow-xl"
+            >
+              <li v-for="est in resultadosEstudiante" :key="est.id">
+                <button
+                  type="button"
+                  class="flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left transition hover:bg-[#eef3fb]"
+                  @click="seleccionarEstudianteFiltro(est)"
+                >
+                  <span class="text-sm font-semibold text-[#1b2a2f]">{{ nomEst(est) }}</span>
+                  <span class="text-xs text-[#59606c]">
+                    V-{{ est.cedula }} · {{ etiquetaNivel(est.nivel) }}
+                  </span>
+                </button>
+              </li>
+            </ul>
+            <p v-if="errorBusquedaEstudiante" role="alert" class="mt-1 text-[11px] font-semibold text-[#8a1c14]">
+              {{ errorBusquedaEstudiante }}
+            </p>
+            <p v-else-if="buscandoEstudiante" role="status" class="mt-1 text-[11px] text-[#5b6a72]">
+              Buscando…
+            </p>
+            <p v-else-if="estudianteSeleccionado" role="status" class="mt-1 text-[11px] font-semibold text-[#285d3b]">
+              Filtrando por {{ nomEst(estudianteSeleccionado) }}
+            </p>
+          </div>
 
         <label class="grid min-w-0 gap-1.5 text-xs font-semibold text-[#414752]">
           <span>Gravedad</span>
@@ -492,16 +579,28 @@ async function eliminarReporteConfirmado() {
           </select>
         </label>
 
-        <div class="col-span-2 flex items-end md:col-span-3 xl:col-span-1">
+        <label v-if="esAdministrador" class="grid min-w-0 gap-1.5 text-xs font-semibold text-[#414752]">
+          <span>Nivel</span>
+          <select
+            v-model="filtros.nivel"
+            class="min-h-[42px] w-full rounded-md border border-[#aeb2b8] bg-white px-2.5 py-2 text-sm text-[#242a35] focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-[#3454c5]"
+          >
+            <option value="">Todos</option>
+            <option value="ESCUELA">Escuela</option>
+            <option value="LICEO">Liceo</option>
+          </select>
+        </label>
+        </div>
+        <div v-if="hayFiltros" class="mt-3 flex justify-end">
           <button
             type="button"
-            class="min-h-[42px] cursor-pointer whitespace-nowrap rounded-md border border-[#304bbc] bg-[#304bbc] px-3 text-sm font-bold text-white hover:bg-[#253d9f]"
-            @click="irNuevo"
+            class="min-h-8 cursor-pointer rounded-md border border-[#c8cbd1] bg-white px-3 text-xs font-semibold text-[#5b6a72] hover:bg-[#f4f5f7]"
+            @click="limpiarFiltros"
           >
-            + Nuevo reporte
+            Limpiar filtros
           </button>
         </div>
-      </header>
+      </section>
 
       <section class="rounded-[9px] border border-[#c8cbd1] bg-white p-4 shadow-sm" aria-label="Lista de reportes">
         <div class="overflow-x-auto">
@@ -512,22 +611,43 @@ async function eliminarReporteConfirmado() {
               <tr>
                 <th scope="col" :class="claseEncabezado">Fecha / hora</th>
                 <th scope="col" :class="claseEncabezado">Estudiante</th>
-                <th scope="col" :class="claseEncabezado">Nivel</th>
                 <th scope="col" :class="claseEncabezado">Tipo</th>
                 <th scope="col" :class="claseEncabezado">Gravedad</th>
-                <th scope="col" :class="claseEncabezado">Docente</th>
-                <th scope="col" :class="claseEncabezado">Asignatura</th>
+                <th scope="col" :class="claseEncabezado">Docente / asignatura</th>
                 <th scope="col" :class="claseEncabezado"><span class="sr-only">Acciones</span></th>
               </tr>
             </thead>
             <tbody>
-              <tr v-if="cargando">
-                <td colspan="8" class="border-b border-[#e1e3e7] px-6 py-6 text-center whitespace-normal text-[#777d87]">
-                  Cargando reportes…
+              <template v-if="cargando">
+                <tr v-for="fila in 5" :key="`cargando-${fila}`">
+                  <td v-for="columna in 6" :key="`columna-${columna}`" :class="claseCelda">
+                    <span class="block h-3 animate-pulse rounded bg-[#e8ebf0]"></span>
+                  </td>
+                </tr>
+              </template>
+              <tr v-else-if="!reportesPaginados.length">
+                <td class="border-b border-[#e1e3e7] px-6 py-10 text-center whitespace-normal" colspan="6">
+                  <svg aria-hidden="true" class="mx-auto text-[#9aa4b1]" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
+                  <p class="mt-2 mb-1 text-sm font-bold text-[#414752]">No hay reportes para mostrar</p>
+                  <p class="m-0 mb-3 text-xs text-[#777d87]">
+                    {{ hayFiltros ? 'Prueba con otros filtros o limpia la búsqueda.' : 'Todavía no se registró ningún reporte.' }}
+                  </p>
+                  <button
+                    v-if="!hayFiltros"
+                    type="button"
+                    class="min-h-8 cursor-pointer rounded-md border border-[#304bbc] bg-white px-3 text-xs font-bold text-[#304bbc] hover:bg-[#eef1fa]"
+                    @click="irNuevo"
+                  >
+                    Registrar el primer reporte
+                  </button>
                 </td>
               </tr>
               <template v-else>
-                <tr v-for="reporte in reportesPaginados" :key="reporte.id">
+                <tr
+                  v-for="reporte in reportesPaginados"
+                  :key="reporte.id"
+                  class="transition hover:bg-[#f8f9fb]"
+                >
                   <td
                     :class="[
                       claseCelda,
@@ -537,9 +657,25 @@ async function eliminarReporteConfirmado() {
                     {{ formatearFecha(reporte.fecha) }}
                     <span v-if="reporte.hora"> · {{ reporte.hora }}</span>
                   </td>
-                  <td :class="claseCelda">{{ reporte.estudiante || '—' }}</td>
-                  <td :class="claseCelda">{{ etiquetaNivel(reporte.nivel) }}</td>
-                  <td :class="claseCelda">{{ etiquetaCategoria(reporte.categoria) }}</td>
+                  <td :class="claseCelda">
+                    <span class="block font-semibold">{{ reporte.estudiante || '—' }}</span>
+                    <span v-if="reporte.cedula || reporte.nivel" class="block text-[11px] text-[#777d87]">
+                      {{
+                        [
+                          reporte.cedula ? `V-${reporte.cedula}` : '',
+                          reporte.nivel ? etiquetaNivel(reporte.nivel) : '',
+                        ].filter(Boolean).join(' · ')
+                      }}
+                    </span>
+                  </td>
+                  <td :class="claseCelda">
+                    <span
+                      class="inline-block rounded-full border px-2 py-1 text-[11px] font-bold"
+                      :class="claseTipo(reporte.categoria)"
+                    >
+                      {{ etiquetaCategoria(reporte.categoria) }}
+                    </span>
+                  </td>
                   <td :class="claseCelda">
                     <span
                       :class="[
@@ -550,33 +686,27 @@ async function eliminarReporteConfirmado() {
                       {{ etiquetaGravedad(reporte.gravedad) }}
                     </span>
                   </td>
-                  <td :class="claseCelda">{{ reporte.docente || '—' }}</td>
-                  <td :class="claseCelda">{{ reporte.asignatura || '—' }}</td>
+                  <td :class="claseCelda">
+                    <span class="block">{{ reporte.docente || '—' }}</span>
+                    <span class="block text-[11px] text-[#777d87]">{{ reporte.asignatura || 'Sin asignatura' }}</span>
+                  </td>
                   <td :class="claseCelda">
                     <div class="flex flex-wrap items-center gap-2">
                       <button
-                        class="cursor-pointer border-0 bg-transparent text-[#304bbc] underline"
+                        class="min-h-8 cursor-pointer rounded-md border border-[#304bbc] bg-white px-2.5 text-xs font-bold text-[#304bbc] hover:bg-[#eef1fa]"
                         type="button"
                         @click="abrirFicha(reporte.id)"
                       >
                         Ver
                       </button>
                       <button
-                        class="cursor-pointer border-0 bg-transparent text-[#5b6a72] underline"
+                        class="min-h-8 cursor-pointer rounded-md border border-[#c8cbd1] bg-white px-2.5 text-xs font-semibold text-[#5b6a72] hover:bg-[#f4f5f7]"
                         type="button"
                         @click="irEditar(reporte.id)"
                       >
                         Editar
                       </button>
                     </div>
-                  </td>
-                </tr>
-                <tr v-if="!reportesPaginados.length">
-                  <td
-                    class="border-b border-[#e1e3e7] px-6 py-6 text-center whitespace-normal text-[#777d87]"
-                    colspan="8"
-                  >
-                    No hay reportes que coincidan con los filtros.
                   </td>
                 </tr>
               </template>
@@ -590,7 +720,7 @@ async function eliminarReporteConfirmado() {
             de {{ totalReportes }}
             {{ totalReportes === 1 ? 'reporte' : 'reportes' }}
           </p>
-          <nav class="flex items-center gap-3 text-xs text-[#59606c]" aria-label="Paginación de reportes">
+          <nav v-if="totalPaginas > 1" class="flex items-center gap-3 text-xs text-[#59606c]" aria-label="Paginación de reportes">
             <button
               type="button"
               class="min-h-8 cursor-pointer rounded-[5px] border border-[#aeb2b8] bg-white px-2.5 text-xs text-[#414752] disabled:cursor-not-allowed disabled:opacity-50"
@@ -635,6 +765,8 @@ async function eliminarReporteConfirmado() {
       </p>
 
       <ReporteIncidente
+        ref="formularioRef"
+        :key="idEdicion || 'nuevo'"
         :guardando="guardando"
         :reporte="reporteEdicion"
         :error-carga="errorEdicion"
@@ -642,6 +774,47 @@ async function eliminarReporteConfirmado() {
         @submit="guardarReporte"
       />
     </section>
+
+    <div
+      v-if="verId && !reporteFicha && vista === 'listado'"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-[#0c1c22]/55 p-4"
+    >
+      <section
+        ref="fichaEstado"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Ficha del reporte"
+        tabindex="-1"
+        class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl focus:outline-none"
+        @keydown.esc="cerrarFicha"
+      >
+        <template v-if="cargandoFicha">
+          <p class="m-0 text-sm font-semibold text-[#414752]">Cargando ficha del reporte…</p>
+          <div class="mt-3 h-3 animate-pulse rounded bg-[#e8ebf0]"></div>
+          <div class="mt-2 h-3 w-2/3 animate-pulse rounded bg-[#e8ebf0]"></div>
+        </template>
+        <template v-else>
+          <h2 class="m-0 text-lg font-bold text-[#1b2a47]">No se pudo cargar la ficha</h2>
+          <p v-if="errorFicha" role="alert" class="mt-2 text-sm text-[#8a1c14]">{{ errorFicha }}</p>
+          <div class="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              class="min-h-10 rounded-lg border border-[#c8cbd1] bg-white px-4 text-sm font-semibold text-[#414752] hover:bg-[#f4f5f7]"
+              @click="cerrarFicha"
+            >
+              Cerrar
+            </button>
+            <button
+              type="button"
+              class="min-h-10 rounded-lg border border-[#304bbc] bg-[#304bbc] px-4 text-sm font-bold text-white hover:bg-[#253d9f]"
+              @click="cargarFicha(verId)"
+            >
+              Reintentar
+            </button>
+          </div>
+        </template>
+      </section>
+    </div>
 
     <ReporteFicha
       v-if="reporteFicha && vista === 'listado'"
@@ -661,12 +834,16 @@ async function eliminarReporteConfirmado() {
       v-if="idEliminando"
       class="fixed inset-0 z-[60] flex items-center justify-center bg-[#0c1c22]/55 p-4"
       @click.self="idEliminando = null"
+      @keydown.esc="idEliminando = null"
     >
       <section
+        ref="modalEliminar"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="eliminar-reporte-titulo"
-        class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+        tabindex="-1"
+        class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl focus:outline-none"
+        @keydown.esc="idEliminando = null"
       >
         <h2 id="eliminar-reporte-titulo" class="m-0 text-lg font-bold text-[#1b2a47]">
           Eliminar reporte #{{ idEliminando }}

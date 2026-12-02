@@ -67,3 +67,10 @@ backend/scripts/nominas/
 Thumbs.db
 *.swp
 *.swo
+
+# ==========================================
+# SKILLS DE DISEÑO INSTALADAS LOCALMENTE (Mikyx)
+# ==========================================
+frontend/.agents/
+frontend/.claude/
+frontend/skills-lock.json

@@ -13,8 +13,8 @@
 // la misma letra si existe o asigna la sección con menos estudiantes. Viene
 // vacío por defecto, así que el body anterior sigue siendo válido.
 //
-// Ante un 409 (otra solicitud cerró el período) hay que recargar los períodos;
-// no se reintenta automáticamente.
+// Ante un 409 (el período ya estaba cerrado o lo cerró otra solicitud) hay que
+// recargar los períodos; no se reintenta automáticamente.
 import { apiFetch } from './api'
 import { obtenerPeriodoActivo } from './periodos'
 

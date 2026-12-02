@@ -12,6 +12,7 @@ from app.models.db import (
   Secciones,
 )
 from app.models.enums import NivelEducativo
+from app.utils.fechas import ahora_caracas
 from tests import soporte
 
 
@@ -99,7 +100,7 @@ def test_cierre_de_escuela_cruza_a_liceo_y_no_genera_pdfs(cliente, auth, sesion,
     json={"periodo_actual": 2026},
     headers=auth("admin"),
   )
-  assert repetido.status_code == 400
+  assert repetido.status_code == 409
 
 
 def test_cierre_de_liceo_marca_egreso(cliente, auth, sesion, datos):
@@ -473,6 +474,86 @@ def test_promovidos_se_ubican_antes_de_retenidos(cliente, auth, sesion, datos):
   sesion.add(moved)
   sesion.flush()
   assert _seccion_destino_retentivo(sesion, destinos, seccion_origen).letra == "B"
+
+
+def test_cierre_rebalancea_retenidos_por_endpoint(cliente, auth, sesion, datos):
+  """Si la letra original no existe en el destino, usa la sección menos cargada.
+
+  Reproduce el caso acordado: retenido en 5°A (11°A) en 2026; las promociones
+  desde 4°B y 4°C crean 5°B y 5°C en 2027, sin 5°A. El retenido debe ir a la
+  sección con menos carga y no se debe crear 5°A.
+  """
+  grados = datos.grados
+  retenido = datos.estudiantes["liceo_11a"]
+  # Evita que promociones desde 10°A creen 11°A en 2027; ese es el caso que
+  # debe activar el rebalanceo por carga.
+  for estudiante in sesion.exec(
+    select(Estudiantes)
+    .join(Secciones, Estudiantes.id_seccion == Secciones.id)
+    .join(Grados, Secciones.id_grado == Grados.id)
+    .where(
+      Grados.numero == 10,
+      Secciones.periodo_lectivo == 2026,
+      Estudiantes.fecha_eliminacion.is_(None),
+    )
+  ).all():
+    estudiante.fecha_eliminacion = ahora_caracas()
+
+  # Sección de 8° en 2026 para que la promoción desde 7° no genere avisos.
+  sesion.add(Secciones(id_grado=grados[8].id, letra="A", periodo_lectivo=2026))
+  # 4°B con dos alumnos y 4°C con uno: al promover, 11°B queda con más carga.
+  seccion_10b = Secciones(id_grado=grados[10].id, letra="B", periodo_lectivo=2026)
+  seccion_10c = Secciones(id_grado=grados[10].id, letra="C", periodo_lectivo=2026)
+  sesion.add(seccion_10b)
+  sesion.add(seccion_10c)
+  sesion.flush()
+  soporte.crear_estudiante(sesion, seccion_10b, "V-5301", "PromoB1")
+  soporte.crear_estudiante(sesion, seccion_10b, "V-5302", "PromoB2")
+  soporte.crear_estudiante(sesion, seccion_10c, "V-5303", "PromoC")
+  sesion.commit()
+
+  respuesta = cliente.post(
+    "/api/gestion/cerrar-anio/liceo",
+    json={"periodo_actual": 2026, "estudiantes_retenidos": [retenido.id]},
+    headers=auth("admin"),
+  )
+  assert respuesta.status_code == 200, respuesta.text
+  resultado = respuesta.json()
+  assert resultado["advertencias"] == []
+  assert resultado["estudiantes_retenidos"] == 1
+
+  sesion.expire_all()
+  _, seccion_retenido, grado_retenido = _estudiante_con_grado(sesion, retenido.id)
+  assert grado_retenido.numero == 11
+  assert seccion_retenido.periodo_lectivo == 2027
+  assert seccion_retenido.letra == "C"
+  letras_11 = [
+    s.letra
+    for s in sesion.exec(
+      select(Secciones)
+      .join(Grados, Secciones.id_grado == Grados.id)
+      .where(Grados.numero == 11, Secciones.periodo_lectivo == 2027)
+    ).all()
+  ]
+  assert "A" not in letras_11  # no se creó la letra original del retenido
+  assert set(letras_11) == {"B", "C"}
+
+
+def test_cierre_409_si_periodo_ya_estaba_cerrado(cliente, auth, datos):
+  """Si el período ya estaba cerrado al empezar, responde 409 para que el frontend recargue."""
+  primera = cliente.post(
+    "/api/gestion/cerrar-anio/liceo",
+    json={"periodo_actual": 2026},
+    headers=auth("admin"),
+  )
+  assert primera.status_code == 200, primera.text
+
+  segunda = cliente.post(
+    "/api/gestion/cerrar-anio/liceo",
+    json={"periodo_actual": 2026},
+    headers=auth("admin"),
+  )
+  assert segunda.status_code == 409, segunda.text
 
 
 def test_cierre_advierte_al_crear_seccion_de_respaldo(cliente, auth, sesion, datos):

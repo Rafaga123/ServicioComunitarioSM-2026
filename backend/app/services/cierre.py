@@ -196,12 +196,17 @@ def _crear_secciones_nuevas(
   ids_retenidos = set(ids_retenidos or set())
 
   destinos: set[tuple[int, str]] = set()
+  retenidos_por_grado: dict[int, list[str]] = {}
   for estudiante in _estudiantes_activos_periodo(session, anio_actual, nivel):
     seccion = estudiante.seccion
     grado = seccion.grado
     if estudiante.id in ids_retenidos:
-      # El repitiente conserva grado y letra en el período siguiente.
-      destinos.add((grado.numero, seccion.letra))
+      # La letra original se conserva solo si ya existe en el destino; si no,
+      # el rebalanceo por carga elige entre las secciones ya creadas para el
+      # grado. Si el grado no tiene ninguna sección destino, se crea respaldo.
+      retenidos_por_grado.setdefault(grado.numero, [])
+      if seccion.letra not in retenidos_por_grado[grado.numero]:
+        retenidos_por_grado[grado.numero].append(seccion.letra)
       continue
     if grado.numero == GRADOS_PROMOVIDOS_MAX:  # 5to Año -> egreso
       continue
@@ -210,6 +215,22 @@ def _crear_secciones_nuevas(
       # 6to Grado → 1er Año en Liceo, con el mismo año lectivo destino.
       destino_numero = GRADO_INICIO_LICEO
     destinos.add((destino_numero, seccion.letra))
+
+  # Los retenidos se resuelven después de las promociones: así se conoce qué
+  # secciones del mismo grado existen en el período destino. Se incluyen todas
+  # las secciones ya creadas para que el rebalanceo pueda comparar cargas.
+  for numero, letras in sorted(retenidos_por_grado.items()):
+    existentes_destino = _secciones_originales(session, anio_siguiente, numero)
+    for seccion in existentes_destino:
+      destinos.add((numero, seccion.letra))
+
+    tiene_candidatas = any(n == numero for n, _ in destinos)
+    if not tiene_candidatas:
+      # Grado sin ninguna sección destino: se crea respaldo con la letra original.
+      for letra in letras:
+        destinos.add((numero, letra))
+    # Si hay candidatas y la letra original no está entre ellas, el rebalanceo
+    # en _seccion_destino_retentivo() elige la sección menos cargada.
 
   faltantes = sorted({numero for numero, _ in destinos} - grados.keys())
   if faltantes:
@@ -414,10 +435,10 @@ def cerrar_anio(
   )
 
   pa = _validar_periodo_lectivo(session, periodo_actual, nivel)
+  if pa.cerrado:
+    raise HTTPException(status_code=409, detail="El periodo actual ya está cerrado")
   if not pa.activo:
     raise HTTPException(status_code=400, detail="El periodo actual no está activo")
-  if pa.cerrado:
-    raise HTTPException(status_code=400, detail="El periodo actual ya está cerrado")
   if anio_siguiente <= periodo_actual:
     raise HTTPException(
       status_code=400,
@@ -425,7 +446,7 @@ def cerrar_anio(
     )
 
   pa = _validar_periodo_lectivo(session, periodo_actual, nivel, bloquear=True)
-  if not pa.activo or pa.cerrado:
+  if pa.cerrado or not pa.activo:
     raise HTTPException(
       status_code=409,
       detail="El periodo ya fue cerrado por otra solicitud",

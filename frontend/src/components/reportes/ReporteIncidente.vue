@@ -1,13 +1,22 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { nomEst } from '@/components/gestion-academica/helpers'
 import { sesion } from '@/services/auth'
 import { buscarEstudiantes, obtenerEstudiante } from '@/services/estudiantes'
 import { consultarHorarioEstudiante } from '@/services/horarios'
 import { obtenerSeccion } from '@/services/secciones'
 import { listarArticulos } from '@/services/catalogos'
-import { CATEGORIAS_REPORTE, REGLAMENTOS_REPORTE } from '@/services/reportes'
-import { ACEPTAR_ARCHIVOS, validarArchivoAdjunto } from '@/utils/archivos'
+import {
+  CATEGORIAS_REPORTE,
+  etiquetaGravedad,
+  REGLAMENTOS_REPORTE,
+} from '@/services/reportes'
+import {
+  ACEPTAR_ARCHIVOS,
+  EXTENSIONES_PERMITIDAS,
+  TAMANO_MAXIMO_ARCHIVO,
+  validarArchivoAdjunto,
+} from '@/utils/archivos'
 
 const props = defineProps({
   guardando: { type: Boolean, default: false },
@@ -48,6 +57,11 @@ const cargandoDatos = ref(false)
 const errorDatos = ref('')
 const errorFormulario = ref('')
 const errorBusqueda = ref('')
+const bannerErrores = ref(null)
+
+const textoAdjunto = `${EXTENSIONES_PERMITIDAS.map((extension) => extension.toUpperCase()).join(
+  ', ',
+)} · máx. ${Math.round(TAMANO_MAXIMO_ARCHIVO / (1024 * 1024))} MB`
 
 const estudiante = ref(null)
 const termino = ref('')
@@ -76,6 +90,33 @@ const docenteDerivado = reactive({
 
 const entradaArchivos = ref(null)
 const arrastrando = ref(false)
+
+// Se compara una instantánea del formulario para avisar solo cuando el usuario
+// cambió datos reales (no cuando simplemente buscó un estudiante).
+const estadoInicial = ref('')
+const estadoActual = () => JSON.stringify({
+  idEstudiante: estudiante.value?.id ?? null,
+  fecha: formulario.fecha,
+  hora: formulario.hora,
+  categoria: formulario.categoria,
+  articulo: formulario.articulo,
+  reglamento: formulario.reglamento,
+  incidencia: formulario.incidencia,
+  defensa: formulario.defensa,
+  gravedad: formulario.gravedad,
+  archivo: formulario.archivo?.name ?? null,
+  quitarAdjunto: formulario.quitarAdjunto,
+})
+const hayCambiosSinGuardar = computed(
+  () => Boolean(estadoInicial.value) && estadoActual() !== estadoInicial.value,
+)
+const avisarCierre = (evento) => {
+  if (!hayCambiosSinGuardar.value) return
+  evento.preventDefault()
+  evento.returnValue = ''
+}
+
+defineExpose({ hayCambiosSinGuardar })
 
 let solicitudBusqueda = 0
 let solicitudInicial = 0
@@ -276,7 +317,11 @@ watch(() => formulario.articulo, () => {
   }
 })
 
-onMounted(cargarArticulos)
+onMounted(() => {
+  cargarArticulos()
+  estadoInicial.value = estadoActual()
+  window.addEventListener('beforeunload', avisarCierre)
+})
 
 function limpiarSeleccionEstudiante() {
   estudiante.value = null
@@ -401,9 +446,10 @@ async function cargarInicial() {
         errorDatos.value =
           'No se pudo cargar el estudiante del reporte; búsquelo para continuar.'
       }
-
-      aplicarCamposReporte()
     }
+
+    aplicarCamposReporte()
+    estadoInicial.value = estadoActual()
   } catch (error) {
     if (solicitud !== solicitudInicial) return
     errorDatos.value = error?.message || 'No se pudo cargar el reporte.'
@@ -418,6 +464,7 @@ watch(() => props.reporte?.id ?? null, cargarInicial, { immediate: true })
 onBeforeUnmount(() => {
   clearTimeout(temporizadorBusqueda)
   clearTimeout(temporizadorDocente)
+  window.removeEventListener('beforeunload', avisarCierre)
   solicitudBusqueda += 1
   solicitudInicial += 1
   solicitudDocente += 1
@@ -436,9 +483,19 @@ function claseSeveridad(valor) {
     : 'border-transparent bg-[#d9f1e2] text-[#285d3b]'
 }
 
+function enfocarErrores() {
+  nextTick(() => {
+    bannerErrores.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    bannerErrores.value?.focus({ preventScroll: true })
+  })
+}
+
 function seleccionarArchivo(archivo) {
   errorFormulario.value = validarArchivoAdjunto(archivo)
-  if (errorFormulario.value) return
+  if (errorFormulario.value) {
+    enfocarErrores()
+    return
+  }
 
   formulario.archivo = archivo
   formulario.quitarAdjunto = false
@@ -461,6 +518,11 @@ function quitarArchivo() {
   }
 }
 
+function fallar(mensaje) {
+  errorFormulario.value = mensaje
+  enfocarErrores()
+}
+
 function enviarFormulario() {
   if (props.guardando) return
   errorFormulario.value = ''
@@ -468,38 +530,30 @@ function enviarFormulario() {
   const conductual = esConductual.value
   const articulo = conductual ? Number(formulario.articulo) : null
   if (!estudiante.value) {
-    errorFormulario.value = 'Busca y selecciona un estudiante.'
-    return
+    return fallar('Busca y selecciona un estudiante.')
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(formulario.fecha)) {
-    errorFormulario.value = 'Indica la fecha del incidente.'
-    return
+    return fallar('Indica la fecha del incidente.')
   }
   if (!formulario.categoria) {
-    errorFormulario.value = 'Selecciona el tipo de reporte.'
-    return
+    return fallar('Selecciona el tipo de reporte.')
   }
   if (conductual) {
     if (!Number.isInteger(articulo) || articulo < 1) {
-      errorFormulario.value = 'Selecciona el artículo aplicable.'
-      return
+      return fallar('Selecciona el artículo aplicable.')
     }
     if (!formulario.reglamento) {
-      errorFormulario.value = 'Selecciona el reglamento aplicable.'
-      return
+      return fallar('Selecciona el reglamento aplicable.')
     }
   }
   if (!formulario.incidencia.trim()) {
-    errorFormulario.value = 'Describe la incidencia.'
-    return
+    return fallar('Describe la incidencia.')
   }
   if (!formulario.defensa.trim()) {
-    errorFormulario.value = 'Registra el derecho a la defensa.'
-    return
+    return fallar('Registra el derecho a la defensa.')
   }
   if (docenteDerivado.cargando) {
-    errorFormulario.value = 'Esperando al docente asignado según el horario…'
-    return
+    return fallar('Esperando al docente asignado según el horario…')
   }
 
   emit('submit', {
@@ -526,11 +580,21 @@ function enviarFormulario() {
   >
     <div
       v-if="errorCarga || errorDatos || errorFormulario || errorArticulos"
+      ref="bannerErrores"
       role="alert"
+      tabindex="-1"
       class="rounded-lg bg-[#fbd5d2] px-3 py-2 text-[13px] font-semibold text-[#8a1c14]"
     >
       {{ errorFormulario || errorCarga || errorDatos || errorArticulos }}
     </div>
+
+    <p
+      v-if="!estudiante"
+      role="status"
+      class="rounded-lg bg-[#eef3fb] px-3 py-2 text-[13px] font-semibold text-[#233E47]"
+    >
+      Busca y selecciona un estudiante para habilitar el resto del formulario.
+    </p>
 
     <section class="rounded-[9px] border border-[#c8cbd1] bg-white px-4 pt-3.5 pb-4 shadow-sm">
       <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -673,6 +737,29 @@ function enviarFormulario() {
 
         <div class="grid grid-cols-1 gap-x-3.5 gap-y-3 min-[521px]:grid-cols-2 min-[761px]:grid-cols-4">
           <label class="grid min-w-0 gap-1 text-xs text-[#414752]">
+            <span>Tipo de reporte <span class="font-bold text-[#b23b32]">*</span></span>
+            <select v-model="formulario.categoria" name="categoria" :class="claseCampoCorto">
+              <option value="" disabled>Seleccionar</option>
+              <option value="CONDUCTUAL">Conductual</option>
+              <option value="ACADEMICO">Académico</option>
+            </select>
+          </label>
+
+          <label v-if="esConductual" class="grid min-w-0 gap-1 text-xs text-[#414752]">
+            <span>Artículo <span class="font-bold text-[#b23b32]">*</span></span>
+            <select v-model="formulario.articulo" name="articulo" :class="claseCampoCorto">
+              <option value="" disabled>Seleccionar</option>
+              <option
+                v-for="articulo in articulosDisponibles"
+                :key="articulo.id"
+                :value="articulo.id"
+              >
+                Art. {{ articulo.numero }} — {{ articulo.texto }}
+              </option>
+            </select>
+          </label>
+
+          <label class="grid min-w-0 gap-1 text-xs text-[#414752]">
             <span>Fecha</span>
             <input v-model="formulario.fecha" type="date" name="fecha" :class="claseCampoCorto" />
           </label>
@@ -705,29 +792,6 @@ function enviarFormulario() {
               disabled
             />
           </label>
-
-          <label class="grid min-w-0 gap-1 text-xs text-[#414752]">
-            <span>Tipo de reporte</span>
-            <select v-model="formulario.categoria" name="categoria" :class="claseCampoCorto">
-              <option value="" disabled>Seleccionar</option>
-              <option value="CONDUCTUAL">Conductual</option>
-              <option value="ACADEMICO">Académico</option>
-            </select>
-          </label>
-
-          <label v-if="esConductual" class="grid min-w-0 gap-1 text-xs text-[#414752]">
-            <span>Artículo</span>
-            <select v-model="formulario.articulo" name="articulo" :class="claseCampoCorto">
-              <option value="" disabled>Seleccionar</option>
-              <option
-                v-for="articulo in articulosDisponibles"
-                :key="articulo.id"
-                :value="articulo.id"
-              >
-                Art. {{ articulo.numero }} — {{ articulo.texto }}
-              </option>
-            </select>
-          </label>
         </div>
 
         <p
@@ -737,6 +801,32 @@ function enviarFormulario() {
         >
           No hay artículos registrados para la gravedad seleccionada.
         </p>
+
+        <div v-if="esConductual" class="mt-3 rounded-lg border border-[#d8deea] bg-[#f8f9fc] p-3">
+          <p class="m-0 mb-2 text-xs font-bold text-[#414752]">Fundamento legal</p>
+          <fieldset class="flex flex-wrap gap-2 border-0 p-0">
+            <legend class="sr-only">Reglamento</legend>
+            <label
+              v-for="reglamento in REGLAMENTOS_REPORTE"
+              :key="reglamento"
+              :class="[
+                'inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-lg border bg-white px-3 text-[13px] transition focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#3454c5]',
+                formulario.reglamento === reglamento
+                  ? 'border-[#304bbc] bg-[#eef1fa] font-bold text-[#253d9f] shadow-[0_0_0_1px_#304bbc] hover:bg-[#eef1fa]'
+                  : 'border-[#c8cbd1] text-[#414752] hover:border-[#7d8ac2] hover:bg-[#f7f8fc]',
+              ]"
+            >
+              <input
+                v-model="formulario.reglamento"
+                class="m-0 h-[18px] w-[18px] accent-[#304bbc]"
+                type="radio"
+                name="reglamento"
+                :value="reglamento"
+              />
+              <span>{{ reglamento }}</span>
+            </label>
+          </fieldset>
+        </div>
 
         <p
           v-if="estudiante && docenteDerivado.aviso && !docenteDerivado.cargando"
@@ -753,12 +843,15 @@ function enviarFormulario() {
           </button>
         </p>
 
-        <fieldset class="mt-3 border-0 p-0">
+        <div
+          v-if="esConductual"
+          class="mt-3 rounded-lg bg-[#eef1fa] px-3 py-2 text-xs text-[#253d9f]"
+        >
+          Gravedad: <strong>{{ etiquetaGravedad(formulario.gravedad) }}</strong> · definida por el artículo seleccionado.
+        </div>
+        <fieldset v-else class="mt-3 border-0 p-0">
           <legend class="mb-2 text-xs font-bold text-[#414752]">
-            Gravedad del incidente
-            <span v-if="esConductual" class="font-normal text-[#5b6a72]">
-              (la define el artículo seleccionado)
-            </span>
+            Gravedad del incidente <span class="font-bold text-[#b23b32]">*</span>
           </legend>
           <div class="flex flex-wrap gap-2.5">
             <label
@@ -778,7 +871,6 @@ function enviarFormulario() {
                 type="radio"
                 name="gravedad"
                 :value="nivel.valor"
-                :disabled="esConductual"
               />
               <span class="text-sm font-bold">{{ nivel.texto }}</span>
               <span class="text-[11px] font-normal opacity-80">{{ nivel.detalle }}</span>
@@ -791,7 +883,7 @@ function enviarFormulario() {
         <h2 class="m-0 mb-2.5 text-[17px] font-bold">3 · Descripción y acciones</h2>
 
         <label class="grid min-w-0 gap-1 text-xs text-[#414752]">
-          <span>Incidencia</span>
+          <span>Incidencia <span class="font-bold text-[#b23b32]">*</span></span>
           <textarea
             v-model="formulario.incidencia"
             :class="[claseCampo, 'min-h-[100px] resize-y']"
@@ -800,31 +892,8 @@ function enviarFormulario() {
           ></textarea>
         </label>
 
-        <fieldset v-if="esConductual" class="mt-3 flex flex-wrap gap-2 border-0 p-0">
-          <legend class="mb-2 text-xs font-bold text-[#414752]">Reglamento</legend>
-          <label
-            v-for="reglamento in REGLAMENTOS_REPORTE"
-            :key="reglamento"
-            :class="[
-              'inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-lg border bg-white px-3 text-[13px] transition focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#3454c5]',
-              formulario.reglamento === reglamento
-                ? 'border-[#304bbc] bg-[#eef1fa] font-bold text-[#253d9f] shadow-[0_0_0_1px_#304bbc] hover:bg-[#eef1fa]'
-                : 'border-[#c8cbd1] text-[#414752] hover:border-[#7d8ac2] hover:bg-[#f7f8fc]',
-            ]"
-          >
-            <input
-              v-model="formulario.reglamento"
-              class="m-0 h-[18px] w-[18px] accent-[#304bbc]"
-              type="radio"
-              name="reglamento"
-              :value="reglamento"
-            />
-            <span>{{ reglamento }}</span>
-          </label>
-        </fieldset>
-
         <label class="mt-2.5 grid min-w-0 gap-1 text-xs text-[#414752]">
-          <span>Art.88, LOPNNA: Derecho a la Defensa</span>
+          <span>Art.88, LOPNNA: Derecho a la Defensa <span class="font-bold text-[#b23b32]">*</span></span>
           <textarea
             v-model="formulario.defensa"
             :class="[claseCampo, 'min-h-[76px] resize-y']"
@@ -844,9 +913,12 @@ function enviarFormulario() {
           </label>
         </div>
 
+        <p id="ayuda-adjunto" class="mt-2.5 m-0 text-[11px] text-[#777d87]">
+          Formatos permitidos: {{ textoAdjunto }}.
+        </p>
         <div
           :class="[
-            'mt-2.5 grid min-h-14 cursor-pointer place-items-center rounded-md p-2 text-center text-[13px] text-[#414752] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3454c5]',
+            'mt-1.5 grid min-h-14 cursor-pointer place-items-center rounded-md p-2 text-center text-[13px] text-[#414752] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3454c5]',
             arrastrando
               ? 'bg-[#eef1fa] outline outline-2 outline-dashed outline-[#3454c5]'
               : 'bg-[#e0e4ec]',
@@ -860,6 +932,7 @@ function enviarFormulario() {
           role="button"
           tabindex="0"
           aria-label="Adjuntar una imagen o archivo PDF"
+          aria-describedby="ayuda-adjunto"
         >
           <input
             ref="entradaArchivos"
@@ -889,16 +962,24 @@ function enviarFormulario() {
           </span>
         </div>
       </section>
-
-      <div class="flex flex-wrap justify-end gap-2.5 pt-px">
-        <button
-          type="submit"
-          class="min-h-[42px] cursor-pointer rounded-md border border-[#304bbc] bg-[#304bbc] px-4 text-[13px] font-bold text-white hover:bg-[#253d9f] disabled:cursor-not-allowed disabled:opacity-60"
-          :disabled="guardando || cargandoDatos || docenteDerivado.cargando"
-        >
-          {{ guardando ? 'Guardando…' : modoEdicion ? 'Guardar cambios' : 'Registrar reporte' }}
-        </button>
-      </div>
     </fieldset>
+
+    <div class="flex flex-wrap justify-end gap-2.5 pt-px">
+      <button
+        type="button"
+        class="min-h-[42px] cursor-pointer rounded-md border border-[#c8cbd1] bg-white px-4 text-[13px] font-semibold text-[#414752] hover:bg-[#f4f5f7]"
+        :disabled="guardando"
+        @click="emit('cancel')"
+      >
+        Cancelar
+      </button>
+      <button
+        type="submit"
+        class="min-h-[42px] cursor-pointer rounded-md border border-[#304bbc] bg-[#304bbc] px-4 text-[13px] font-bold text-white hover:bg-[#253d9f] disabled:cursor-not-allowed disabled:opacity-60"
+        :disabled="guardando || cargandoDatos || docenteDerivado.cargando || !estudiante"
+      >
+        {{ guardando ? 'Guardando…' : modoEdicion ? 'Guardar cambios' : 'Registrar reporte' }}
+      </button>
+    </div>
   </form>
 </template>

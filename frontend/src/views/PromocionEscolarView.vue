@@ -255,11 +255,22 @@ async function confirmarCierre() {
     await cargarPeriodos()
   } catch (e) {
     if (e?.status === 409) {
-      // Otra sesión cerró el período: se recarga y NO se reintenta.
+      // El período ya estaba cerrado (antes o por otra sesión): se recarga y
+      // NO se reintenta.
+      const anioIntentado = Number(periodo?.anio)
       confirmacion.abierta = false
       confirmacion.nivel = null
-      aviso.value = 'El período ya fue cerrado por otra solicitud. Se actualizó el estado.'
+      aviso.value = 'El período ya estaba cerrado. Se actualizó el estado.'
       await cargarPeriodos()
+      const periodoActual = periodos[nivel]
+      if (anioIntentado && periodoActual?.anio && Number(periodoActual.anio) !== anioIntentado) {
+        cierreReciente[nivel] = {
+          periodoCerrado: anioIntentado,
+          periodoActivado: Number(periodoActual.anio),
+          origen: 'externo',
+        }
+        guardarCierres()
+      }
     } else {
       // 400 (ID inválido) u otros: se muestra dentro del modal y no se
       // descarta la selección para que se pueda corregir. Solo el 400 garantiza
@@ -364,7 +375,9 @@ async function confirmarCierre() {
         </div>
 
         <p v-if="cierreReciente[opcion.valor]" class="mt-3 text-xs text-[#285d3b]">
-          Cierre realizado en este navegador:
+          {{ cierreReciente[opcion.valor].origen === 'externo'
+            ? 'El período ya estaba cerrado; se actualizó el estado:'
+            : 'Cierre realizado en este navegador:' }}
           {{ etiquetaPeriodo(cierreReciente[opcion.valor].periodoCerrado) }} →
           {{ etiquetaPeriodo(cierreReciente[opcion.valor].periodoActivado) }}.
           El botón queda bloqueado para evitar un doble cierre.

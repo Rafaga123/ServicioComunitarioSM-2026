@@ -2,7 +2,11 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { nomEst } from '@/components/gestion-academica/helpers'
 import { etiquetaNivel } from '@/services/auth'
-import { etiquetaCategoria, etiquetaGravedad } from '@/services/reportes'
+import {
+  CATEGORIAS_REPORTE,
+  etiquetaCategoria,
+  etiquetaGravedad,
+} from '@/services/reportes'
 
 const props = defineProps({
   reporte: { type: Object, required: true },
@@ -13,6 +17,11 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['cerrar', 'editar', 'eliminar', 'descargar', 'exportarPdf'])
+
+// Reglamento y artículo son exclusivos de los reportes conductuales.
+const esConductual = computed(
+  () => props.reporte?.categoria === CATEGORIAS_REPORTE.CONDUCTUAL,
+)
 
 const botonCerrar = ref(null)
 
@@ -158,19 +167,21 @@ const tamanoAdjunto = computed(() => {
             Clasificación del reporte
           </h3>
           <dl class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <dt class="text-xs font-semibold text-[#777d87]">Reglamento</dt>
-              <dd class="mt-1 text-sm font-semibold text-[#1b2a2f]">{{ reporte.reglamento || '—' }}</dd>
-            </div>
-            <div>
-              <dt class="text-xs font-semibold text-[#777d87]">Artículo</dt>
-              <dd class="mt-1 text-sm text-[#1b2a2f]">
-                <template v-if="reporte.articuloNumero">
-                  {{ reporte.articuloNumero }} — {{ reporte.articuloTexto }}
-                </template>
-                <template v-else>—</template>
-              </dd>
-            </div>
+            <template v-if="esConductual">
+              <div>
+                <dt class="text-xs font-semibold text-[#777d87]">Reglamento</dt>
+                <dd class="mt-1 text-sm font-semibold text-[#1b2a2f]">{{ reporte.reglamento || '—' }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs font-semibold text-[#777d87]">Artículo</dt>
+                <dd class="mt-1 text-sm text-[#1b2a2f]">
+                  <template v-if="reporte.articuloNumero">
+                    {{ reporte.articuloNumero }} — {{ reporte.articuloTexto }}
+                  </template>
+                  <template v-else>—</template>
+                </dd>
+              </div>
+            </template>
             <div>
               <dt class="text-xs font-semibold text-[#777d87]">Docente</dt>
               <dd class="mt-1 text-sm text-[#1b2a2f]">{{ reporte.docente || 'No aplica' }}</dd>
