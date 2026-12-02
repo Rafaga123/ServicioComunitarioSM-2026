@@ -11,18 +11,85 @@ Uso (desde la carpeta `backend/` con el entorno virtual activo):
     python -m scripts.cargar_datos_produccion --solo-reclasificar-docentes
     python -m scripts.cargar_datos_produccion --recrear-tablas
 
+También se puede ejecutar desde el pendrive con el Python de la instalación:
+
+    "C:\\Program Files\\ServicioComunitario\\app\\.venv\\Scripts\\python.exe" ^
+      cargar_datos_produccion.py --app-dir "C:\\Program Files\\ServicioComunitario\\app" ^
+      --sql nominas\\00_todo_seed.sql --json nominas\\horarios_liceo_2026.json
+
 Los datos sensibles viven solo en `scripts/nominas/` (carpeta ignorada por Git).
 """
 
 from __future__ import annotations
 
 import argparse
+import os
+import sys
 from pathlib import Path
 
-from sqlmodel import Session, SQLModel
 
-from app.models.session import create_db_tables, engine
-from scripts.cargar_datos_prueba import (
+def _bootstrap_app() -> None:
+  """Expone el paquete `app` y `scripts` desde el layout del instalador.
+
+  El instalador deja el paquete `app` en `{app}\\app`; al ejecutar un script
+  desde esa carpeta, `import app` falla salvo que su padre esté en `sys.path`.
+  Se admiten `SERVICIO_APP_DIR`, `--app-dir`, la ubicación del intérprete y la
+  instalación por defecto. En el repo también deja importable `scripts/`.
+  """
+
+  candidatos: list[Path] = []
+
+  env = os.getenv("SERVICIO_APP_DIR")
+  if env:
+    candidatos.append(Path(env))
+
+  for i, arg in enumerate(sys.argv):
+    if arg == "--app-dir" and i + 1 < len(sys.argv):
+      candidatos.append(Path(sys.argv[i + 1]))
+    elif arg.startswith("--app-dir="):
+      candidatos.append(Path(arg.split("=", 1)[1]))
+
+  for padre in Path(sys.executable).resolve().parents:
+    candidatos.append(padre)
+
+  candidatos.extend(
+    [
+      Path(r"C:\Program Files\ServicioComunitario"),
+      Path.cwd(),
+      Path(__file__).resolve().parent.parent,
+    ]
+  )
+
+  vistos: set[str] = set()
+  for base in candidatos:
+    try:
+      base = base.resolve()
+    except OSError:
+      continue
+    key = str(base).lower()
+    if key in vistos:
+      continue
+    vistos.add(key)
+
+    if (base / "app" / "__init__.py").is_file() or (base / "app" / "main.py").is_file():
+      rutas = [base, base / "app"]
+    elif (base / "main.py").is_file() and base.name == "app":
+      rutas = [base.parent, base]
+    else:
+      continue
+
+    for ruta in rutas:
+      if str(ruta) not in sys.path:
+        sys.path.insert(0, str(ruta))
+    return
+
+
+_bootstrap_app()
+
+from sqlmodel import Session, SQLModel  # noqa: E402
+
+from app.models.session import create_db_tables, engine  # noqa: E402
+from scripts.cargar_datos_prueba import (  # noqa: E402
   RUTA_JSON,
   RUTA_SQL,
   cargar_datos_prueba,
@@ -54,6 +121,15 @@ def main() -> None:
   )
   parser.add_argument("--sql", type=Path, default=RUTA_SQL)
   parser.add_argument("--json", type=Path, default=RUTA_JSON)
+  parser.add_argument(
+    "--app-dir",
+    type=Path,
+    default=None,
+    help=(
+      "Ruta a la carpeta que contiene el paquete app (o la carpeta app misma). "
+      "También se puede definir con SERVICIO_APP_DIR."
+    ),
+  )
   parser.add_argument(
     "--no-actualizar-horarios",
     action="store_true",
