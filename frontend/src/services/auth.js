@@ -33,6 +33,8 @@ export const ESPECIALIDADES = {
 // y el guard del router, así que ocultar un enlace y bloquear la URL coinciden.
 // Pases es exclusivo de Secretaría y Reportes de Coordinación; el
 // administrador no debe verlos en el menú ni poder abrirlos directamente.
+// La ayuda está disponible para todos los roles, pero su contenido se filtra
+// por los módulos que cada uno puede abrir.
 const RUTAS_POR_ROL = {
   [ROLES.ADMINISTRADOR]: [
     'dashboard',
@@ -40,9 +42,10 @@ const RUTAS_POR_ROL = {
     'promocion',
     'usuarios',
     'auditorias',
+    'ayuda',
   ],
-  [ROLES.SECRETARIA]: ['dashboard', 'pases', 'gestion-academica'],
-  [ROLES.COORDINADOR]: ['dashboard', 'reportes'],
+  [ROLES.SECRETARIA]: ['dashboard', 'pases', 'gestion-academica', 'ayuda'],
+  [ROLES.COORDINADOR]: ['dashboard', 'reportes', 'ayuda'],
 }
 
 // El coordinador académico también entra a Gestión y a Promoción; el
