@@ -904,8 +904,8 @@ Respuesta:
 {
   "nivel": null,
   "periodo_lectivo": 2026,
-  "representantes": 341,
-  "estudiantes": 359,
+  "representantes": 366,
+  "estudiantes": 384,
   "secciones": 17,
   "docentes": 27,
   "asignaturas": 51,
@@ -1162,14 +1162,20 @@ La semilla `ARTICULOS_BASE` inserta los artículos que falten: 25 LEVES y 27 GRA
 
 ### 8.4 Datos de prueba locales (nóminas)
 
-`backend/scripts/nominas/` contiene el export original, organizado en `PDFs/` y `Excels/`, con los SQL y JSON en la raíz. Es una carpeta **ignorada por Git** porque incluye nombres y cédulas reales: no debe subirse al repositorio. Un clone nuevo no la trae; hay que copiarla manualmente desde el export local antes de cargar datos de prueba. Los scripts generadores (`excel.py`, `generar_sql.py`) reciben como `--carpeta` la ruta a `nominas/Excels`.
+`backend/scripts/nominas/` contiene el export original, organizado en `PDFs/` y `Excels/`, con los SQL y JSON en la raíz. Es una carpeta **ignorada por Git** porque incluye nombres y cédulas reales: no debe subirse al repositorio. Un clone nuevo no la trae; hay que copiarla manualmente desde el export local antes de cargar datos de prueba. El generador recomendado es `generar_sql.py`, que recibe como `--carpeta` la raíz `nominas/` (con `PDFs/` y `Excels/`) y reutiliza `excel.py` para leer las nóminas. Además adapta la salida al esquema actual (cédulas sin prefijo y períodos activos por nivel):
+
+```powershell
+.\.venv\Scripts\python.exe scripts\generar_sql.py todo --carpeta scripts\nominas --salida scripts\nominas --periodo 2026
+```
+
+El grado 9 (3er Año) sale de `Excels/Listado_alumnos_63 (7).xls`; si ese archivo no está en la carpeta, el seed no tendrá estudiantes de 3er Año.
 
 Los SQL de esa carpeta están adaptados al esquema actual:
 
 - cédulas sin el prefijo `V-` (coinciden con el CRUD de docentes y con `sembrar_horarios.py`);
 - periodo lectivo `2026` activo y no cerrado;
-- los grados los crea la semilla de la API, así que los SQL solo insertan secciones;
-- dos estudiantes de 5to Año tienen `fecha_egreso` para probar el detalle de egresados;
+- los grados también se aseguran con `INSERT ... WHERE NOT EXISTS`, así que el seed funciona aunque la semilla de la API no los haya creado;
+- los egresados de prueba se marcan al generar con `--egresados <cedulas>` y `--fecha-egreso` (el Excel no trae esa marca);
 - las 4 colisiones docente+bloque+día del JSON se insertan tal cual vienen en el export;
 - los representantes de ESCUELA del PDF original no tienen nombre (solo teléfono): los 190 placeholders quedan con nombre y apellidos vacíos y los PDFs muestran `-` en la columna `Representante`;
 - todos los `INSERT` son idempotentes y pueden re-ejecutarse.
