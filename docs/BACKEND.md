@@ -1158,7 +1158,7 @@ La semilla se ejecuta en cada arranque y es idempotente. No resucita registros d
 
 ### 8.3 Artículos de faltas (52)
 
-La semilla `ARTICULOS_BASE` inserta los artículos que falten: 25 LEVES y 27 GRAVES. `numero` es texto para soportar combinaciones (`36 y 37`, `71 y 75`) y la gravedad distingue las dos filas del 68. No hay tabla intermedia con reglamentos ni relación con `grados`.
+La semilla `ARTICULOS_BASE` inserta los artículos que falten: 25 LEVES y 27 GRAVES. `numero` es texto para soportar combinaciones (`36 y 37`, `71 y 75`) y la gravedad distingue las dos filas del 68. No hay tabla intermedia con reglamentos ni relación con `grados`. Los textos usan mayúscula inicial y no llevan punto final (salvo abreviaturas como `etc.`). Como el catálogo no se edita desde la API, la semilla es la fuente autoritativa: al arrancar, `sembrar_articulos()` también actualiza el `texto` de los artículos existentes cuando difiere.
 
 ### 8.4 Datos de prueba locales (nóminas)
 
