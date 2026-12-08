@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { XMarkIcon } from '@heroicons/vue/24/outline'
 import { nomEst } from '@/components/gestion-academica/helpers'
 import { etiquetaNivel } from '@/services/auth'
 import {
@@ -84,705 +85,303 @@ const tamanoAdjunto = computed(() => {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 })
+
+const focoAnillo =
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-focus'
 </script>
 
 <template>
-  <div class="ficha-backdrop" @click.self="emit('cerrar')">
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 font-ui text-ink"
+    @click.self="emit('cerrar')"
+  >
     <section
       role="dialog"
       aria-modal="true"
       aria-labelledby="reporte-ficha-titulo"
-      class="ficha-card"
+      class="flex max-h-[calc(100dvh-2rem)] w-full max-w-[768px] flex-col overflow-hidden rounded-modal border border-line bg-surface shadow-[0_8px_24px_rgba(27,42,47,0.18)]"
     >
-      <header class="ficha-header">
-        <div class="ficha-identity">
-          <p class="eyebrow">Ficha del reporte</p>
-          <div class="ficha-title-row">
-            <h2 id="reporte-ficha-titulo" class="ficha-title">
-              Reporte N.º {{ reporte.id }}
+      <header class="flex shrink-0 items-start justify-between gap-4 border-b border-line bg-surface px-5 py-4">
+        <div class="min-w-0">
+          <p class="text-[12px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+            Ficha del reporte
+          </p>
+          <div class="mt-1 flex flex-wrap items-center gap-2.5">
+            <h2
+              id="reporte-ficha-titulo"
+              class="text-[20px] font-semibold leading-tight tracking-[-0.01em] text-ink"
+            >
+              Reporte <span class="font-data tabular-nums">N.º {{ reporte.id }}</span>
             </h2>
-            <div class="ficha-badges">
+            <div class="flex flex-wrap items-center gap-1.5">
               <span
-                class="pill"
+                class="inline-flex rounded-tag px-2 py-0.5 text-[12px] font-semibold text-shell"
                 :class="
                   reporte.categoria === CATEGORIAS_REPORTE.ACADEMICO
-                    ? 'pill-academic'
-                    : 'pill-conductual'
+                    ? 'bg-tag-entrada'
+                    : 'bg-tag-salida'
                 "
-                :title="`Tipo de reporte: ${etiquetaCategoria(reporte.categoria)}`"
               >
                 {{ etiquetaCategoria(reporte.categoria) }}
               </span>
               <span
-                class="pill"
-                :class="reporte.gravedad === 'GRAVE' ? 'pill-grave' : 'pill-mild'"
-                :title="`Gravedad: ${etiquetaGravedad(reporte.gravedad)}`"
+                class="inline-flex rounded-tag px-2 py-0.5 text-[12px] font-semibold"
+                :class="
+                  reporte.gravedad === 'GRAVE'
+                    ? 'bg-warn-soft text-warn'
+                    : 'border border-line bg-surface-inset text-ink-soft'
+                "
               >
                 {{ etiquetaGravedad(reporte.gravedad) }}
               </span>
             </div>
           </div>
-          <p class="ficha-date">{{ fechaCompleta }}</p>
+          <p class="mt-1.5 font-data text-[13px] tabular-nums text-ink-muted">
+            {{ fechaCompleta }}
+          </p>
         </div>
+
         <button
           ref="botonCerrar"
           type="button"
-          class="btn btn-secondary btn-sm ficha-close"
+          class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ctl border border-line-field bg-surface text-ink-soft transition-colors hover:bg-surface-inset hover:text-ink"
+          :class="focoAnillo"
           aria-label="Cerrar la ficha"
           title="Cerrar"
           @click="emit('cerrar')"
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
+          <XMarkIcon class="h-4 w-4" aria-hidden="true" />
         </button>
       </header>
 
-      <div class="ficha-body">
-        <p v-if="cargando" class="notice">
+      <div class="flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5">
+        <p
+          v-if="cargando"
+          role="status"
+          class="rounded-r-tag border-l-[3px] border-accent bg-accent-soft px-4 py-2.5 text-[13px] text-accent"
+        >
           Cargando ficha completa…
         </p>
-        <p v-if="error" role="alert" class="alert">
+        <p
+          v-if="error"
+          role="alert"
+          class="rounded-r-tag border-l-[3px] border-error bg-error-soft px-4 py-2.5 text-[13px] font-medium text-error"
+        >
           {{ error }}
         </p>
 
-        <section aria-labelledby="ficha-estudiante" class="ficha-section ficha-section--first">
-          <h3 id="ficha-estudiante" class="section-title">Estudiante</h3>
-          <dl class="meta-grid">
-            <div class="meta-item meta-item--wide">
-              <dt class="meta-label">Nombre</dt>
-              <dd class="meta-value meta-value--strong">{{ nombreEstudiante }}</dd>
+        <section aria-labelledby="ficha-estudiante">
+          <h3
+            id="ficha-estudiante"
+            class="text-[12px] font-semibold uppercase tracking-[0.04em] text-ink-muted"
+          >
+            Estudiante
+          </h3>
+          <dl class="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+            <div class="sm:col-span-2">
+              <dt class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                Nombre completo
+              </dt>
+              <dd class="mt-0.5 text-[15px] font-semibold text-ink">
+                {{ nombreEstudiante }}
+              </dd>
             </div>
-            <div class="meta-item">
-              <dt class="meta-label">Cédula</dt>
-              <dd class="meta-value">{{ cedulaEstudiante }}</dd>
+            <div>
+              <dt class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                Cédula
+              </dt>
+              <dd class="mt-0.5 font-data text-[14px] tabular-nums text-ink">
+                {{ cedulaEstudiante !== '—' ? `V-${cedulaEstudiante}` : '—' }}
+              </dd>
             </div>
-            <div class="meta-item">
-              <dt class="meta-label">Nivel</dt>
-              <dd class="meta-value">{{ nivelEstudiante }}</dd>
+            <div>
+              <dt class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                Nivel
+              </dt>
+              <dd class="mt-0.5 text-[14px] text-ink">
+                {{ nivelEstudiante }}
+              </dd>
             </div>
-            <div class="meta-item">
-              <dt class="meta-label">Grado y sección</dt>
-              <dd class="meta-value">{{ gradoSeccion }}</dd>
+            <div>
+              <dt class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                Grado y sección
+              </dt>
+              <dd class="mt-0.5 text-[14px] text-ink">
+                {{ gradoSeccion }}
+              </dd>
             </div>
-            <div class="meta-item">
-              <dt class="meta-label">Período lectivo</dt>
-              <dd class="meta-value">{{ reporte.periodoLectivo || '—' }}</dd>
+            <div>
+              <dt class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                Período lectivo
+              </dt>
+              <dd class="mt-0.5 font-data text-[14px] tabular-nums text-ink">
+                {{ reporte.periodoLectivo || '—' }}
+              </dd>
             </div>
           </dl>
         </section>
 
-        <section class="ficha-section" aria-labelledby="ficha-clasificacion">
-          <h3 id="ficha-clasificacion" class="section-title">Clasificación del reporte</h3>
-          <dl class="meta-grid">
+        <section
+          aria-labelledby="ficha-clasificacion"
+          class="border-t border-line-soft pt-5"
+        >
+          <h3
+            id="ficha-clasificacion"
+            class="text-[12px] font-semibold uppercase tracking-[0.04em] text-ink-muted"
+          >
+            Clasificación
+          </h3>
+          <dl class="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
             <template v-if="esConductual">
-              <div class="meta-item">
-                <dt class="meta-label">Reglamento</dt>
-                <dd class="meta-value meta-value--strong">{{ reporte.reglamento || '—' }}</dd>
+              <div class="sm:col-span-2">
+                <dt class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                  Reglamento
+                </dt>
+                <dd class="mt-0.5 text-[14px] font-medium text-ink">
+                  {{ reporte.reglamento || '—' }}
+                </dd>
               </div>
-              <div class="meta-item meta-item--wide">
-                <dt class="meta-label">Artículo</dt>
-                <dd class="meta-value">
+              <div class="sm:col-span-2">
+                <dt class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                  Artículo aplicable
+                </dt>
+                <dd class="mt-0.5 text-[14px] leading-relaxed text-ink">
                   <template v-if="reporte.articuloNumero">
-                    {{ reporte.articuloNumero }} — {{ reporte.articuloTexto }}
+                    <span class="font-data font-semibold">Art. {{ reporte.articuloNumero }}</span>
+                    — {{ reporte.articuloTexto }}
                   </template>
                   <template v-else>—</template>
                 </dd>
               </div>
             </template>
-            <div class="meta-item">
-              <dt class="meta-label">Docente</dt>
-              <dd class="meta-value">{{ reporte.docente || 'No aplica' }}</dd>
+            <div>
+              <dt class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                Docente
+              </dt>
+              <dd class="mt-0.5 text-[14px] text-ink">
+                {{ reporte.docente || 'No aplica' }}
+              </dd>
             </div>
-            <div class="meta-item">
-              <dt class="meta-label">Asignatura</dt>
-              <dd class="meta-value">{{ reporte.asignatura || 'No aplica' }}</dd>
+            <div>
+              <dt class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                Asignatura
+              </dt>
+              <dd class="mt-0.5 text-[14px] text-ink">
+                {{ reporte.asignatura || 'No aplica' }}
+              </dd>
             </div>
           </dl>
         </section>
 
-        <section class="ficha-section" aria-labelledby="ficha-descripcion">
-          <h3 id="ficha-descripcion" class="section-title">Descripción</h3>
-          <div class="prose-grid">
-            <article class="prose-block">
-              <h4 class="prose-title">Incidencia</h4>
-              <p class="prose">{{ reporte.incidencia || '—' }}</p>
+        <section
+          aria-labelledby="ficha-descripcion"
+          class="border-t border-line-soft pt-5"
+        >
+          <h3
+            id="ficha-descripcion"
+            class="text-[12px] font-semibold uppercase tracking-[0.04em] text-ink-muted"
+          >
+            Descripción
+          </h3>
+          <div class="mt-3 space-y-4">
+            <article>
+              <h4 class="text-[12px] font-semibold text-ink-soft">
+                Incidencia
+              </h4>
+              <p class="mt-1 whitespace-pre-wrap break-words text-[15px] leading-relaxed text-ink">
+                {{ reporte.incidencia || '—' }}
+              </p>
             </article>
-            <article class="prose-block">
-              <h4 class="prose-title">Art. 88, LOPNNA · Derecho a la defensa</h4>
-              <p class="prose">{{ reporte.defensa || '—' }}</p>
+            <article class="border-t border-line-soft pt-3.5">
+              <h4 class="text-[12px] font-semibold text-ink-soft">
+                Art. 88, LOPNNA · Derecho a la defensa
+              </h4>
+              <p class="mt-1 whitespace-pre-wrap break-words text-[15px] leading-relaxed text-ink">
+                {{ reporte.defensa || '—' }}
+              </p>
             </article>
           </div>
         </section>
 
-        <section class="ficha-section" aria-labelledby="ficha-adjunto">
-          <h3 id="ficha-adjunto" class="section-title">Adjunto</h3>
-          <div v-if="reporte.archivoNombre" class="attachment">
-            <span class="attachment-icon" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21.4 11.05l-8.49 8.49a5.5 5.5 0 0 1-7.78-7.78l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.49a1.5 1.5 0 0 1-2.12-2.12l7.78-7.78" />
-              </svg>
-            </span>
-            <div class="attachment-info">
-              <p class="attachment-name" :title="reporte.archivoNombre">
+        <section
+          aria-labelledby="ficha-adjunto"
+          class="border-t border-line-soft pt-5"
+        >
+          <h3
+            id="ficha-adjunto"
+            class="text-[12px] font-semibold uppercase tracking-[0.04em] text-ink-muted"
+          >
+            Adjunto
+          </h3>
+          <div
+            v-if="reporte.archivoNombre"
+            class="mt-2.5 flex flex-wrap items-center justify-between gap-3 rounded-ctl border border-line bg-surface-inset px-3.5 py-2.5"
+          >
+            <div class="min-w-0 flex-1">
+              <p class="truncate font-data text-[13px] font-medium text-ink" :title="reporte.archivoNombre">
                 {{ reporte.archivoNombre }}
               </p>
-              <p class="attachment-meta">
+              <p class="mt-0.5 font-data text-[12px] tabular-nums text-ink-muted">
                 {{ reporte.archivoMime || 'Archivo' }}
                 <span v-if="tamanoAdjunto"> · {{ tamanoAdjunto }}</span>
               </p>
             </div>
-            <button type="button" class="btn btn-outline btn-sm" @click="emit('descargar', reporte)">
+            <button
+              type="button"
+              class="inline-flex h-8 shrink-0 items-center rounded-tag border border-line-field bg-surface px-3 text-[13px] font-medium text-accent transition-colors hover:bg-accent-soft"
+              :class="focoAnillo"
+              @click="emit('descargar', reporte)"
+            >
               Descargar
             </button>
           </div>
-          <p v-else class="empty-attachment">Este reporte no tiene archivo adjunto.</p>
+          <p v-else class="mt-2 text-[14px] text-ink-muted">
+            Este reporte no tiene archivo adjunto.
+          </p>
         </section>
       </div>
 
-      <footer class="ficha-footer">
-        <button
-          type="button"
-          class="btn btn-outline btn-sm"
-          :disabled="exportandoPdf"
-          title="Descargar el PDF del reporte"
-          @click="emit('exportarPdf', reporte)"
-        >
-          {{ exportandoPdf ? 'Generando…' : 'Exportar PDF' }}
-        </button>
-        <span class="footer-spacer"></span>
-        <button type="button" class="btn btn-danger-ghost btn-sm" @click="emit('eliminar', reporte.id)">
-          Eliminar
-        </button>
-        <button type="button" class="btn btn-secondary btn-sm" @click="emit('cerrar')">
-          Cerrar
-        </button>
-        <button type="button" class="btn btn-primary btn-sm" @click="emit('editar', reporte.id)">
-          Editar reporte
-        </button>
+      <footer class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-surface-inset px-5 py-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="inline-flex h-10 items-center rounded-ctl border border-line-field bg-surface px-3.5 text-[14px] font-medium text-ink transition-colors hover:bg-surface-head disabled:cursor-not-allowed disabled:opacity-50"
+            :class="focoAnillo"
+            :disabled="exportandoPdf"
+            title="Descargar el PDF del reporte"
+            @click="emit('exportarPdf', reporte)"
+          >
+            {{ exportandoPdf ? 'Generando…' : 'Exportar PDF' }}
+          </button>
+          <button
+            type="button"
+            class="inline-flex h-10 items-center rounded-tag px-3 text-[14px] font-medium text-error transition-colors hover:bg-error-soft"
+            :class="focoAnillo"
+            @click="emit('eliminar', reporte.id)"
+          >
+            Eliminar
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="inline-flex h-10 items-center rounded-ctl border border-line-field bg-surface px-4 text-[14px] font-medium text-ink transition-colors hover:bg-surface-head"
+            :class="focoAnillo"
+            @click="emit('cerrar')"
+          >
+            Cerrar
+          </button>
+          <button
+            type="button"
+            class="inline-flex h-10 items-center rounded-ctl bg-accent px-4 text-[14px] font-medium text-surface transition-colors hover:bg-accent-strong"
+            :class="focoAnillo"
+            @click="emit('editar', reporte.id)"
+          >
+            Editar reporte
+          </button>
+        </div>
       </footer>
     </section>
   </div>
 </template>
-
-<style scoped>
-/* ───────────── Tokens ───────────── */
-.ficha-backdrop {
-  --line: rgba(15, 23, 42, 0.08);
-  --line-strong: rgba(15, 23, 42, 0.14);
-  --line-soft: rgba(15, 23, 42, 0.05);
-  --ink: #16202b;
-  --ink-soft: #64748b;
-  --ink-faint: #8b95a3;
-  --brand: #304bbc;
-  --brand-strong: #253d9f;
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --radius-panel: 16px;
-  --radius-control: 10px;
-  --radius-sm: 8px;
-  --radius-badge: 8px;
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  padding: 16px;
-  background: rgba(12, 28, 34, 0.55);
-  color: var(--ink);
-  animation: backdrop-in 180ms ease-out both;
-}
-
-.ficha-card {
-  display: flex;
-  width: 100%;
-  max-width: 768px;
-  max-height: calc(100dvh - 32px);
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(14px);
-  box-shadow:
-    0 14px 28px -8px rgba(30, 41, 59, 0.14),
-    0 4px 10px -2px rgba(48, 75, 188, 0.08),
-    inset 0 2px 3px rgba(255, 255, 255, 0.95),
-    inset 0 -3px 6px rgba(148, 163, 184, 0.14);
-  animation: modal-in 220ms var(--ease-out) both;
-}
-
-/* ───────────── Encabezado ───────────── */
-.ficha-header {
-  display: flex;
-  flex-shrink: 0;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 18px 20px 16px;
-  border-bottom: 1px solid var(--line);
-  background: #fff;
-}
-
-.ficha-identity {
-  min-width: 0;
-}
-
-.eyebrow {
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
-}
-
-.ficha-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  margin-top: 3px;
-}
-
-.ficha-title {
-  margin: 0;
-  color: #1b2a47;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.022em;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-}
-
-.ficha-badges {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-}
-
-.ficha-date {
-  margin: 5px 0 0;
-  color: var(--ink-soft);
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.pill {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  padding: 2px 7px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-badge);
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 1.5;
-  white-space: nowrap;
-  box-shadow:
-    inset 0 1px 1.5px rgba(255, 255, 255, 0.75),
-    inset 0 -1.5px 2.5px rgba(15, 23, 42, 0.08);
-}
-
-.pill-conductual {
-  border-color: rgba(37, 61, 159, 0.18);
-  background: #eef1fa;
-  color: #253d9f;
-}
-
-.pill-academic {
-  border-color: rgba(40, 93, 59, 0.2);
-  background: #eef7f1;
-  color: #285d3b;
-}
-
-.pill-grave {
-  border-color: rgba(114, 82, 11, 0.16);
-  background: #faedc8;
-  color: #72520b;
-}
-
-.pill-mild {
-  border-color: rgba(40, 93, 59, 0.14);
-  background: #d9f1e2;
-  color: #285d3b;
-}
-
-.ficha-close {
-  flex-shrink: 0;
-  width: 30px;
-  padding: 0;
-}
-
-/* ───────────── Cuerpo ───────────── */
-.ficha-body {
-  flex: 1;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 16px 20px 22px;
-}
-
-.ficha-section {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line-soft);
-}
-
-.ficha-section--first {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-
-.section-title {
-  margin: 0;
-  color: #34434b;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.meta-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1px;
-  margin: 9px 0 0;
-  overflow: hidden;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-control);
-  background: var(--line-soft);
-}
-
-.meta-item {
-  min-width: 0;
-  padding: 8px 11px;
-  background: #fff;
-}
-
-.meta-label {
-  margin: 0;
-  color: var(--ink-faint);
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
-
-.meta-value {
-  margin: 2px 0 0;
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-}
-
-.meta-value--strong {
-  font-weight: 600;
-}
-
-.prose-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  margin-top: 9px;
-}
-
-.prose-block {
-  min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-control);
-  background: #f8fafc;
-}
-
-.prose-title {
-  margin: 0;
-  color: #55606d;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
-
-.prose {
-  margin: 4px 0 0;
-  color: var(--ink);
-  font-size: 13.5px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.attachment {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 9px;
-  padding: 9px 11px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: #f8fafc;
-}
-
-.attachment-icon {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  flex-shrink: 0;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: #fff;
-  color: var(--ink-soft);
-}
-
-.attachment-info {
-  min-width: 0;
-  flex: 1;
-}
-
-.attachment-name {
-  margin: 0;
-  overflow: hidden;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.attachment-meta {
-  margin: 1px 0 0;
-  color: var(--ink-soft);
-  font-size: 11px;
-}
-
-.empty-attachment {
-  margin: 9px 0 0;
-  color: var(--ink-soft);
-  font-size: 13px;
-}
-
-/* ───────────── Avisos ───────────── */
-.notice {
-  margin: 0 0 14px;
-  padding: 8px 12px;
-  border: 1px solid rgba(48, 75, 188, 0.12);
-  border-radius: var(--radius-control);
-  background: #eef3fb;
-  color: #233e47;
-  font-size: 12.5px;
-}
-
-.alert {
-  margin: 0 0 14px;
-  padding: 8px 12px;
-  border: 1px solid rgba(178, 59, 50, 0.22);
-  border-radius: var(--radius-control);
-  background: #fdf1f0;
-  color: #8a1c14;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-/* ───────────── Botones ───────────── */
-.btn {
-  display: inline-flex;
-  min-height: 36px;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0 13px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  font-size: 12.5px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    transform 150ms var(--ease-out),
-    background-color 160ms ease,
-    border-color 160ms ease,
-    color 160ms ease,
-    opacity 160ms ease;
-}
-
-.btn:active {
-  transform: scale(0.97);
-}
-
-.btn:focus-visible {
-  outline: 2px solid #3454c5;
-  outline-offset: 2px;
-}
-
-.btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.btn-sm {
-  min-height: 30px;
-  padding: 0 9px;
-  border-radius: var(--radius-sm);
-  font-size: 11.5px;
-}
-
-.btn-primary {
-  border-color: var(--brand);
-  background: var(--brand);
-  color: #fff;
-  box-shadow:
-    0 8px 18px -4px rgba(48, 75, 188, 0.38),
-    inset 0 2px 2px rgba(255, 255, 255, 0.35),
-    inset 0 -3px 5px rgba(15, 23, 42, 0.25);
-}
-
-.btn-secondary {
-  border-color: var(--line);
-  background: #fff;
-  color: #334155;
-}
-
-.btn-outline {
-  border-color: rgba(48, 75, 188, 0.26);
-  background: #fff;
-  color: var(--brand);
-}
-
-.btn-danger-ghost {
-  border-color: rgba(178, 59, 50, 0.22);
-  background: #fff;
-  color: #8a1c14;
-}
-
-/* ───────────── Pie ───────────── */
-.ficha-footer {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 7px;
-  padding: 11px 20px;
-  border-top: 1px solid var(--line);
-  background: #fbfcfe;
-}
-
-.footer-spacer {
-  flex: 1;
-}
-
-/* ───────────── Hover y movimiento ───────────── */
-@media (hover: hover) and (pointer: fine) {
-  .btn-primary:hover:not(:disabled) {
-    border-color: var(--brand-strong);
-    background: var(--brand-strong);
-  }
-
-  .btn-secondary:hover:not(:disabled) {
-    border-color: var(--line-strong);
-    background: #f6f8fb;
-  }
-
-  .btn-outline:hover:not(:disabled) {
-    border-color: rgba(48, 75, 188, 0.42);
-    background: #eef1fa;
-  }
-
-  .btn-danger-ghost:hover:not(:disabled) {
-    background: #fff4f2;
-  }
-}
-
-@media (min-width: 560px) {
-  .meta-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .meta-item--wide {
-    grid-column: 1 / -1;
-  }
-
-  .prose-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 559px) {
-  .ficha-backdrop {
-    padding: 10px;
-  }
-
-  .ficha-card {
-    max-height: calc(100dvh - 20px);
-  }
-
-  .ficha-header {
-    padding: 15px 16px 13px;
-  }
-
-  .ficha-body {
-    padding: 14px 16px 18px;
-  }
-
-  .ficha-footer {
-    padding: 10px 16px;
-  }
-
-  .footer-spacer {
-    display: none;
-  }
-
-  .ficha-footer .btn {
-    flex: 1 1 auto;
-  }
-}
-
-@keyframes backdrop-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes modal-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .btn {
-    transition-duration: 1ms;
-  }
-
-  .btn:active {
-    transform: none;
-  }
-
-  .ficha-backdrop,
-  .ficha-card {
-    animation: backdrop-in 180ms ease both;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .ficha-card {
-    background: #fff;
-    backdrop-filter: none;
-  }
-}
-</style>

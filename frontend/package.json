@@ -14,6 +14,8 @@
     "format": "prettier --write --experimental-cli src/"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
     "@heroicons/vue": "^2.2.0",
     "@tailwindcss/vite": "^4.3.4",
     "pinia": "^4.0.3",

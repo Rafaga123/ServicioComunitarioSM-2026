@@ -1,5 +1,11 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import {
+  ArrowUpTrayIcon,
+  ChevronDownIcon,
+  MagnifyingGlassIcon,
+  XMarkIcon,
+} from '@heroicons/vue/24/outline'
 import { nomEst } from '@/components/gestion-academica/helpers'
 import { sesion } from '@/services/auth'
 import { buscarEstudiantes, obtenerEstudiante } from '@/services/estudiantes'
@@ -57,6 +63,7 @@ const errorDatos = ref('')
 const errorFormulario = ref('')
 const errorBusqueda = ref('')
 const bannerErrores = ref(null)
+const buscadorInputRef = ref(null)
 
 const textoAdjunto = `${EXTENSIONES_PERMITIDAS.map((extension) => extension.toUpperCase()).join(
   ', ',
@@ -130,9 +137,9 @@ const esConductual = computed(
 const articulosDisponibles = computed(() =>
   articulos.value.filter((articulo) => articulo.gravedad === formulario.gravedad),
 )
-
-// Los campos automáticos van disabled: así no reciben foco ni evidencian edición.
-const claseCampoAuto = 'form-control form-control--auto'
+const articuloSeleccionado = computed(() =>
+  articulos.value.find((articulo) => String(articulo.id) === String(formulario.articulo)) || null,
+)
 
 const etiquetaNivel = (nivel) =>
   ({ LICEO: 'Liceo', ESCUELA: 'Escuela' })[nivel] ?? nivel ?? '—'
@@ -312,6 +319,9 @@ onMounted(() => {
   cargarArticulos()
   estadoInicial.value = estadoActual()
   window.addEventListener('beforeunload', avisarCierre)
+  if (!props.reporte && window.matchMedia('(min-width: 1024px)').matches) {
+    nextTick(() => buscadorInputRef.value?.focus())
+  }
 })
 
 function limpiarSeleccionEstudiante() {
@@ -381,7 +391,6 @@ watch(termino, () => {
 
 function seleccionarEstudiante(est) {
   estudiante.value = est
-  // Se conserva lo que el usuario escribió; la cédula va en su propio campo.
   resultados.value = []
   errorBusqueda.value = ''
   errorFormulario.value = ''
@@ -392,6 +401,7 @@ function nuevaBusqueda() {
   clearTimeout(temporizadorBusqueda)
   termino.value = ''
   limpiarSeleccionEstudiante()
+  nextTick(() => buscadorInputRef.value?.focus())
 }
 
 watch(nivelFiltro, nuevaBusqueda)
@@ -441,9 +451,9 @@ async function cargarInicial() {
 
     aplicarCamposReporte()
     estadoInicial.value = estadoActual()
-  } catch (error) {
+  } catch (err) {
     if (solicitud !== solicitudInicial) return
-    errorDatos.value = error?.message || 'No se pudo cargar el reporte.'
+    errorDatos.value = err?.message || 'No se pudo cargar el reporte.'
   } finally {
     if (solicitud === solicitudInicial) cargandoDatos.value = false
   }
@@ -460,19 +470,6 @@ onBeforeUnmount(() => {
   solicitudInicial += 1
   solicitudDocente += 1
 })
-
-// Píldoras de gravedad: rellenas cuando están inactivas y con borde al seleccionarse
-function claseSeveridad(valor) {
-  const seleccionado = formulario.gravedad === valor
-  if (valor === 'GRAVE') {
-    return seleccionado
-      ? 'severity severity--grave is-selected'
-      : 'severity severity--grave'
-  }
-  return seleccionado
-    ? 'severity severity--mild is-selected'
-    : 'severity severity--mild'
-}
 
 function enfocarErrores() {
   nextTick(() => {
@@ -562,1258 +559,583 @@ function enviarFormulario() {
     quitarAdjunto: formulario.quitarAdjunto,
   })
 }
+
+const claseCampo =
+  'h-10 w-full rounded-ctl border border-line-field bg-surface text-[15px] text-ink transition-colors placeholder:text-ink-muted focus:border-accent-focus focus:outline-none focus:ring-2 focus:ring-accent-focus disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-inset disabled:text-ink-muted'
+const focoAnillo =
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-focus'
 </script>
 
 <template>
-  <form class="reporte-form" @submit.prevent="enviarFormulario">
+  <form class="w-full space-y-5" @submit.prevent="enviarFormulario">
     <div
       v-if="errorCarga || errorDatos || errorFormulario || errorArticulos"
       ref="bannerErrores"
       role="alert"
       tabindex="-1"
-      class="form-alert"
+      class="rounded-r-tag border-l-[3px] border-error bg-error-soft px-4 py-3 text-[14px] font-medium leading-5 text-error focus:outline-none"
     >
       {{ errorFormulario || errorCarga || errorDatos || errorArticulos }}
     </div>
 
-    <p v-if="!estudiante" role="status" class="form-notice">
-      Busca y selecciona un estudiante para habilitar el resto del formulario.
-    </p>
+    <div
+      v-if="!estudiante"
+      role="status"
+      class="rounded-r-tag border-l-[3px] border-accent bg-accent-soft px-4 py-3 text-[14px] font-medium leading-5 text-accent"
+    >
+      Busca y selecciona un estudiante para habilitar los campos del reporte.
+    </div>
 
-    <section class="form-card">
-      <div class="form-card-head">
-        <div class="form-card-heading">
-          <span class="step-badge" aria-hidden="true">1</span>
-          <h2 class="form-card-title">Datos del estudiante</h2>
-        </div>
-        <label v-if="esAdmin" class="inline-field">
-          <span>Nivel</span>
-          <select v-model="nivelFiltro" class="form-control nivel-select">
-            <option value="">Todos</option>
-            <option value="LICEO">Liceo</option>
-            <option value="ESCUELA">Escuela</option>
-          </select>
-        </label>
-      </div>
+    <div class="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(340px,1fr)]">
+      <!-- Columna izquierda: Estudiante + Narración y evidencia -->
+      <div class="min-w-0 space-y-6">
+        <section class="rounded-ctl border border-line bg-surface p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft pb-3.5">
+            <h2 class="text-[16px] font-semibold leading-snug text-ink">
+              1. Estudiante
+            </h2>
 
-      <div class="search-row">
-        <label class="form-field search-field">
-          <span>Cédula, nombre o apellido</span>
-          <div class="search-wrap">
-            <svg
-              aria-hidden="true"
-              class="search-icon"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-            >
-              <circle cx="11" cy="11" r="7" />
-              <path d="M20 20l-3.5-3.5" />
-            </svg>
-            <input
-              v-model="termino"
-              type="search"
-              autocomplete="off"
-              placeholder="Buscar estudiante"
-              :disabled="cargandoDatos"
-              class="form-control search-input"
-            />
-            <ul v-if="resultados.length" class="suggestions">
-              <li v-for="r in resultados" :key="r.id">
-                <button
-                  type="button"
-                  class="suggestion-item"
-                  @click="seleccionarEstudiante(r)"
+            <label v-if="esAdmin" class="flex items-center gap-2 text-[12px] font-semibold tracking-[0.04em] text-ink-soft">
+              <span>Nivel</span>
+              <span class="relative inline-flex">
+                <select
+                  v-model="nivelFiltro"
+                  class="h-10 appearance-none rounded-ctl border border-line-field bg-surface pl-3 pr-9 text-[14px] font-normal text-ink transition-colors focus:border-accent-focus focus:outline-none focus:ring-2 focus:ring-accent-focus"
                 >
-                  <span class="suggestion-body">
-                    <span class="suggestion-title">{{ nomEst(r) }}</span>
-                    <span class="suggestion-meta">
-                      {{ fmtCedula(r.cedula) }} · {{ cursoDe(r) }} · {{ etiquetaNivel(r.nivel) }}
-                    </span>
-                  </span>
-                  <span class="suggestion-cta">Seleccionar</span>
-                </button>
-              </li>
-            </ul>
-          </div>
-        </label>
-
-        <button
-          v-if="estudiante || termino"
-          type="button"
-          class="btn btn-secondary btn-sm"
-          @click="nuevaBusqueda"
-        >
-          Limpiar
-        </button>
-      </div>
-
-      <p v-if="errorBusqueda" role="alert" class="field-error">
-        {{ errorBusqueda }}
-      </p>
-
-      <div class="form-grid form-grid--student">
-        <label class="form-field form-field--wide">
-          <span>Nombre y apellido</span>
-          <input
-            :value="estudiante ? nomEst(estudiante) : ''"
-            placeholder="Se completa al buscar"
-            type="text"
-            name="nombreEstudiante"
-            :class="claseCampoAuto"
-            disabled
-          />
-        </label>
-
-        <label class="form-field">
-          <span>Cédula</span>
-          <input
-            :value="estudiante ? fmtCedula(estudiante.cedula) : ''"
-            placeholder="Se completa al buscar"
-            type="text"
-            name="cedulaEstudiante"
-            :class="claseCampoAuto"
-            disabled
-          />
-        </label>
-
-        <label class="form-field">
-          <span>Nivel</span>
-          <input
-            :value="estudiante ? etiquetaNivel(estudiante.nivel) : ''"
-            placeholder="—"
-            type="text"
-            name="nivelEstudiante"
-            :class="claseCampoAuto"
-            disabled
-          />
-        </label>
-
-        <label class="form-field">
-          <span>Curso</span>
-          <input :value="cursoEstudiante" type="text" name="curso" :class="claseCampoAuto" disabled />
-        </label>
-
-        <label class="form-field">
-          <span>Período lectivo</span>
-          <input
-            :value="periodoEstudiante"
-            type="text"
-            name="periodo"
-            :class="claseCampoAuto"
-            disabled
-          />
-        </label>
-      </div>
-    </section>
-
-    <fieldset :disabled="!estudiante || guardando" class="form-fieldset">
-      <legend class="sr-only">Datos del reporte</legend>
-
-      <section class="form-card">
-        <div class="form-card-head">
-          <div class="form-card-heading">
-            <span class="step-badge" aria-hidden="true">2</span>
-            <h2 class="form-card-title">Datos del incidente</h2>
-          </div>
-        </div>
-
-        <fieldset class="severity-fieldset">
-          <legend class="severity-legend">
-            Gravedad del incidente <span class="required">*</span>
-          </legend>
-          <div class="severity-row">
-            <label
-              v-for="nivel in [
-                { valor: 'LEVE', texto: 'Leve', detalle: 'Falta menor' },
-                { valor: 'GRAVE', texto: 'Grave', detalle: 'Falta mayor' },
-              ]"
-              :key="nivel.valor"
-              :class="claseSeveridad(nivel.valor)"
-            >
-              <input
-                v-model="formulario.gravedad"
-                class="visually-hidden"
-                type="radio"
-                name="gravedad"
-                :value="nivel.valor"
-              />
-              <span class="severity-title">{{ nivel.texto }}</span>
-              <span class="severity-note">{{ nivel.detalle }}</span>
+                  <option value="">Todos</option>
+                  <option value="LICEO">Liceo</option>
+                  <option value="ESCUELA">Escuela</option>
+                </select>
+                <ChevronDownIcon
+                  class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+              </span>
             </label>
           </div>
+
+          <div class="mt-4 flex flex-wrap items-end gap-2">
+            <div class="relative min-w-[14rem] flex-1">
+              <label
+                for="reporte-buscar-estudiante"
+                class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+              >
+                Cédula, nombre o apellido
+              </label>
+              <div class="relative">
+                <MagnifyingGlassIcon
+                  class="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  id="reporte-buscar-estudiante"
+                  ref="buscadorInputRef"
+                  v-model="termino"
+                  type="search"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="Buscar estudiante por cédula o nombre"
+                  :disabled="cargandoDatos"
+                  class="pl-9 pr-10 [&::-webkit-search-cancel-button]:appearance-none"
+                  :class="claseCampo"
+                />
+                <button
+                  v-if="estudiante || termino"
+                  type="button"
+                  class="absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-tag text-ink-muted transition-colors hover:bg-surface-inset hover:text-ink"
+                  :class="focoAnillo"
+                  aria-label="Limpiar búsqueda de estudiante"
+                  @click="nuevaBusqueda"
+                >
+                  <XMarkIcon class="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+
+                <ul
+                  v-if="resultados.length"
+                  class="absolute left-0 right-0 top-[calc(100%+4px)] z-40 max-h-72 overflow-y-auto rounded-ctl border border-line bg-surface p-1 shadow-[0_8px_24px_rgba(27,42,47,0.18)]"
+                >
+                  <li v-for="r in resultados" :key="r.id">
+                    <button
+                      type="button"
+                      class="flex w-full items-center justify-between gap-3 rounded-tag px-2.5 py-2 text-left transition-colors hover:bg-accent-soft"
+                      :class="focoAnillo"
+                      @click="seleccionarEstudiante(r)"
+                    >
+                      <span class="min-w-0">
+                        <span class="block truncate text-[14px] font-medium text-ink">
+                          {{ nomEst(r) }}
+                        </span>
+                        <span class="block truncate text-[12px] text-ink-muted">
+                          <span class="font-data tabular-nums">{{ fmtCedula(r.cedula) }}</span>
+                          · {{ cursoDe(r) }} · {{ etiquetaNivel(r.nivel) }}
+                        </span>
+                      </span>
+                      <span class="shrink-0 text-[12px] font-semibold text-accent">
+                        Seleccionar
+                      </span>
+                    </button>
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <button
+              v-if="estudiante || termino"
+              type="button"
+              class="inline-flex h-10 shrink-0 items-center rounded-ctl border border-line-field bg-surface px-3.5 text-[14px] font-medium text-ink transition-colors hover:bg-surface-inset"
+              :class="focoAnillo"
+              @click="nuevaBusqueda"
+            >
+              Cambiar estudiante
+            </button>
+          </div>
+
+          <p v-if="buscando" role="status" class="mt-2 text-[12px] text-ink-muted">
+            Buscando estudiante…
+          </p>
+          <p v-else-if="errorBusqueda" role="alert" class="mt-2 text-[13px] font-medium text-error">
+            {{ errorBusqueda }}
+          </p>
+
+          <!-- Ficha del estudiante en texto plano (sin inputs bloqueados) -->
+          <div
+            v-if="estudiante"
+            class="mt-4 rounded-ctl border border-line bg-surface-inset p-4"
+          >
+            <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-line-soft pb-3">
+              <div>
+                <p class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                  Estudiante seleccionado
+                </p>
+                <p class="mt-0.5 text-[16px] font-semibold text-ink">
+                  {{ nomEst(estudiante) }}
+                </p>
+              </div>
+              <span class="rounded-tag border border-line bg-surface px-2 py-0.5 text-[12px] font-semibold text-shell">
+                {{ etiquetaNivel(estudiante.nivel) }}
+              </span>
+            </div>
+
+            <dl class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <dt class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                  Cédula
+                </dt>
+                <dd class="mt-0.5 font-data text-[14px] tabular-nums text-ink">
+                  {{ fmtCedula(estudiante.cedula) }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                  Grado y sección
+                </dt>
+                <dd class="mt-0.5 text-[14px] text-ink">
+                  {{ cursoEstudiante }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                  Período lectivo
+                </dt>
+                <dd class="mt-0.5 font-data text-[14px] tabular-nums text-ink">
+                  {{ periodoEstudiante }}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <p v-else class="mt-3 text-[13px] text-ink-muted">
+            Escribe al menos 2 caracteres para buscar por cédula, nombre o apellido.
+          </p>
+        </section>
+
+        <fieldset :disabled="!estudiante || guardando" class="relative m-0 border-0 p-0">
+          <legend class="sr-only">Descripción del incidente y soporte</legend>
+
+          <section class="rounded-ctl border border-line bg-surface p-5">
+            <div class="border-b border-line-soft pb-3.5">
+              <h2 class="text-[16px] font-semibold leading-snug text-ink">
+                2. Descripción y derecho a la defensa
+              </h2>
+            </div>
+
+            <div class="mt-4 space-y-4">
+              <div>
+                <label
+                  for="reporte-incidencia"
+                  class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+                >
+                  Incidencia <span class="text-error">*</span>
+                </label>
+                <textarea
+                  id="reporte-incidencia"
+                  v-model="formulario.incidencia"
+                  name="incidencia"
+                  rows="6"
+                  placeholder="Describe objetivamente los hechos ocurridos, lugar y contexto."
+                  class="min-h-[156px] w-full resize-y rounded-ctl border border-line-field bg-surface p-3 text-[15px] leading-relaxed text-ink transition-colors placeholder:text-ink-muted focus:border-accent-focus focus:outline-none focus:ring-2 focus:ring-accent-focus disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-inset disabled:text-ink-muted"
+                ></textarea>
+              </div>
+
+              <div>
+                <label
+                  for="reporte-defensa"
+                  class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+                >
+                  Art. 88, LOPNNA: Derecho a la defensa <span class="text-error">*</span>
+                </label>
+                <textarea
+                  id="reporte-defensa"
+                  v-model="formulario.defensa"
+                  name="defensa"
+                  rows="4"
+                  placeholder="Registra la versión o descargo expuesto por el estudiante."
+                  class="min-h-[112px] w-full resize-y rounded-ctl border border-line-field bg-surface p-3 text-[15px] leading-relaxed text-ink transition-colors placeholder:text-ink-muted focus:border-accent-focus focus:outline-none focus:ring-2 focus:ring-accent-focus disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-inset disabled:text-ink-muted"
+                ></textarea>
+              </div>
+
+              <div class="border-t border-line-soft pt-4">
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                  <span class="text-[12px] font-semibold tracking-[0.04em] text-ink-soft">
+                    Evidencia adjunta (opcional)
+                  </span>
+                  <span id="ayuda-adjunto" class="font-data text-[12px] tabular-nums text-ink-muted">
+                    {{ textoAdjunto }}
+                  </span>
+                </div>
+
+                <div
+                  v-if="modoEdicion && reporte?.archivoNombre"
+                  class="mt-2 rounded-ctl border border-line bg-surface-inset px-3.5 py-2.5 text-[13px] text-ink"
+                >
+                  <p class="font-medium">
+                    Adjunto actual: <span class="font-data">{{ reporte.archivoNombre }}</span>
+                  </p>
+                  <label class="mt-1.5 inline-flex cursor-pointer items-center gap-2 text-ink-soft">
+                    <input
+                      v-model="formulario.quitarAdjunto"
+                      type="checkbox"
+                      class="h-4 w-4 rounded-tag border-line-field text-accent focus:ring-accent-focus"
+                    />
+                    <span>Quitar este adjunto al guardar</span>
+                  </label>
+                </div>
+
+                <div
+                  role="button"
+                  tabindex="0"
+                  aria-label="Adjuntar una imagen o archivo PDF"
+                  aria-describedby="ayuda-adjunto"
+                  class="relative mt-2 flex min-h-[88px] cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-ctl border border-dashed px-4 py-3.5 text-center text-[13px] transition-colors"
+                  :class="[
+                    focoAnillo,
+                    arrastrando
+                      ? 'border-accent bg-accent-soft text-accent'
+                      : 'border-line-field bg-surface-inset text-ink-soft hover:border-accent hover:bg-accent-soft/40',
+                  ]"
+                  @dragover.prevent="arrastrando = true"
+                  @dragleave.prevent="arrastrando = false"
+                  @drop.prevent="alSoltarArchivo"
+                  @click="entradaArchivos?.click()"
+                  @keydown.enter.prevent="entradaArchivos?.click()"
+                  @keydown.space.prevent="entradaArchivos?.click()"
+                >
+                  <input
+                    ref="entradaArchivos"
+                    class="sr-only"
+                    type="file"
+                    :accept="ACEPTAR_ARCHIVOS"
+                    @change="alSeleccionarArchivo"
+                  />
+                  <ArrowUpTrayIcon class="h-5 w-5 text-ink-muted" aria-hidden="true" />
+                  <div class="flex flex-wrap items-center justify-center gap-2">
+                    <span :class="formulario.archivo ? 'font-data font-medium text-ink' : ''">
+                      {{
+                        formulario.archivo
+                          ? formulario.archivo.name
+                          : modoEdicion
+                            ? 'Arrastra otra imagen o PDF para reemplazar el adjunto, o haz clic para seleccionar'
+                            : 'Arrastra una imagen o PDF aquí, o haz clic para seleccionarlo'
+                      }}
+                    </span>
+                    <button
+                      v-if="formulario.archivo"
+                      type="button"
+                      class="font-semibold text-accent underline underline-offset-2"
+                      :class="focoAnillo"
+                      @click.stop="quitarArchivo"
+                    >
+                      Quitar
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </fieldset>
+      </div>
+
+      <!-- Columna derecha: Clasificación, encuadre reglamentario, horario y guardado -->
+      <aside class="min-w-0 space-y-4">
+        <fieldset :disabled="!estudiante || guardando" class="relative m-0 border-0 p-0">
+          <legend class="sr-only">Clasificación y respaldo reglamentario</legend>
+
+          <section class="rounded-ctl border border-line bg-surface p-5">
+            <div class="border-b border-line-soft pb-3.5">
+              <h2 class="text-[16px] font-semibold leading-snug text-ink">
+                3. Clasificación y horario
+              </h2>
+            </div>
+
+            <div class="mt-4 space-y-4">
+              <!-- Tipo de reporte -->
+              <fieldset class="relative m-0 border-0 p-0">
+                <legend class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft">
+                  Tipo de reporte <span class="text-error">*</span>
+                </legend>
+                <div class="grid grid-cols-2 gap-2">
+                  <label
+                    v-for="opcion in [
+                      { valor: 'CONDUCTUAL', texto: 'Conductual' },
+                      { valor: 'ACADEMICO', texto: 'Académico' },
+                    ]"
+                    :key="opcion.valor"
+                    class="relative flex h-10 cursor-pointer items-center justify-center gap-2 rounded-ctl border px-3 text-[14px] font-medium transition-colors"
+                    :class="[
+                      formulario.categoria === opcion.valor
+                        ? 'border-accent bg-accent-soft font-semibold text-accent'
+                        : 'border-line-field bg-surface text-ink hover:bg-surface-inset',
+                    ]"
+                  >
+                    <input
+                      v-model="formulario.categoria"
+                      type="radio"
+                      name="categoria"
+                      :value="opcion.valor"
+                      class="sr-only"
+                    />
+                    <span>{{ opcion.texto }}</span>
+                  </label>
+                </div>
+              </fieldset>
+
+              <!-- Gravedad -->
+              <fieldset class="relative m-0 border-0 p-0">
+                <legend class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft">
+                  Gravedad del incidente <span class="text-error">*</span>
+                </legend>
+                <div class="grid grid-cols-2 gap-2">
+                  <label
+                    v-for="nivel in [
+                      { valor: 'LEVE', texto: 'Leve', detalle: 'Falta menor' },
+                      { valor: 'GRAVE', texto: 'Grave', detalle: 'Falta mayor' },
+                    ]"
+                    :key="nivel.valor"
+                    class="relative flex min-h-[48px] cursor-pointer flex-col justify-center rounded-ctl border px-3 py-1.5 transition-colors"
+                    :class="[
+                      formulario.gravedad === nivel.valor
+                        ? nivel.valor === 'GRAVE'
+                          ? 'border-warn bg-warn-soft text-warn'
+                          : 'border-accent bg-accent-soft text-accent'
+                        : 'border-line-field bg-surface text-ink hover:bg-surface-inset',
+                    ]"
+                  >
+                    <input
+                      v-model="formulario.gravedad"
+                      type="radio"
+                      name="gravedad"
+                      :value="nivel.valor"
+                      class="sr-only"
+                    />
+                    <span class="text-[14px] font-semibold leading-tight">{{ nivel.texto }}</span>
+                    <span class="mt-0.5 text-[11px] opacity-80">{{ nivel.detalle }}</span>
+                  </label>
+                </div>
+              </fieldset>
+
+              <!-- Encuadre reglamentario agrupado (solo Conductual) -->
+              <div v-if="esConductual" class="space-y-3 border-t border-line-soft pt-4">
+                <fieldset class="relative m-0 border-0 p-0">
+                  <legend class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft">
+                    Reglamento aplicable <span class="text-error">*</span>
+                  </legend>
+                  <div class="space-y-1.5">
+                    <label
+                      v-for="reglamento in REGLAMENTOS_REPORTE"
+                      :key="reglamento"
+                      class="relative flex min-h-[40px] cursor-pointer items-center gap-2.5 rounded-ctl border px-3 py-2 text-[13px] transition-colors"
+                      :class="[
+                        formulario.reglamento === reglamento
+                          ? 'border-accent bg-accent-soft font-semibold text-accent'
+                          : 'border-line-field bg-surface text-ink hover:bg-surface-inset',
+                      ]"
+                    >
+                      <input
+                        v-model="formulario.reglamento"
+                        type="radio"
+                        name="reglamento"
+                        :value="reglamento"
+                        class="h-4 w-4 border-line-field text-accent focus:ring-accent-focus"
+                      />
+                      <span>{{ reglamento }}</span>
+                    </label>
+                  </div>
+                </fieldset>
+
+                <div>
+                  <label
+                    for="reporte-articulo"
+                    class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+                  >
+                    Artículo <span class="text-error">*</span>
+                  </label>
+                  <div class="relative">
+                    <select
+                      id="reporte-articulo"
+                      v-model="formulario.articulo"
+                      name="articulo"
+                      :title="
+                        articuloSeleccionado
+                          ? `Art. ${articuloSeleccionado.numero} — ${articuloSeleccionado.texto}`
+                          : undefined
+                      "
+                      class="appearance-none pl-3 pr-9"
+                      :class="claseCampo"
+                    >
+                      <option value="" disabled>Seleccionar artículo</option>
+                      <option
+                        v-for="articulo in articulosDisponibles"
+                        :key="articulo.id"
+                        :value="articulo.id"
+                      >
+                        Art. {{ articulo.numero }} — {{ articulo.texto }}
+                      </option>
+                    </select>
+                    <ChevronDownIcon
+                      class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <p
+                    v-if="articuloSeleccionado"
+                    class="mt-1.5 rounded-tag bg-surface-inset px-2.5 py-1.5 text-[12px] leading-4 text-ink-soft"
+                  >
+                    <span class="font-data font-semibold text-ink">Art. {{ articuloSeleccionado.numero }}:</span>
+                    {{ articuloSeleccionado.texto }}
+                  </p>
+                </div>
+
+                <p
+                  v-if="!cargandoArticulos && !articulosDisponibles.length"
+                  role="status"
+                  class="rounded-r-tag border-l-[3px] border-warn bg-warn-soft px-3 py-2 text-[12px] font-medium text-warn"
+                >
+                  No hay artículos registrados para la gravedad seleccionada.
+                </p>
+              </div>
+
+              <!-- Fecha y hora -->
+              <div class="grid grid-cols-2 gap-3 border-t border-line-soft pt-4">
+                <div>
+                  <label
+                    for="reporte-fecha"
+                    class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+                  >
+                    Fecha
+                  </label>
+                  <input
+                    id="reporte-fecha"
+                    v-model="formulario.fecha"
+                    type="date"
+                    name="fecha"
+                    class="px-3 font-data tabular-nums [color-scheme:light]"
+                    :class="claseCampo"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    for="reporte-hora"
+                    class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+                  >
+                    Hora
+                  </label>
+                  <input
+                    id="reporte-hora"
+                    v-model="formulario.hora"
+                    type="time"
+                    name="hora"
+                    class="px-3 font-data tabular-nums [color-scheme:light]"
+                    :class="claseCampo"
+                  />
+                </div>
+              </div>
+
+              <!-- Docente y asignatura derivados automáticamente (sin inputs bloqueados) -->
+              <div class="rounded-ctl bg-surface-inset px-3.5 py-3">
+                <p class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                  Asignación según horario (automático)
+                </p>
+                <dl class="mt-2 space-y-2">
+                  <div>
+                    <dt class="text-[11px] font-semibold text-ink-muted">Docente</dt>
+                    <dd class="mt-0.5 text-[14px] font-medium text-ink">
+                      {{
+                        docenteDerivado.cargando
+                          ? 'Consultando horario…'
+                          : docenteDerivado.docente || (estudiante ? 'Sin docente asignado' : '—')
+                      }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt class="text-[11px] font-semibold text-ink-muted">Asignatura</dt>
+                    <dd class="mt-0.5 text-[14px] text-ink">
+                      {{ estudiante ? docenteDerivado.asignatura || '—' : '—' }}
+                    </dd>
+                  </div>
+                </dl>
+
+                <p
+                  v-if="estudiante && docenteDerivado.aviso && !docenteDerivado.cargando"
+                  role="status"
+                  class="mt-2.5 flex flex-wrap items-center gap-2 border-t border-line-soft pt-2 text-[12px] font-medium text-warn"
+                >
+                  <span>{{ docenteDerivado.aviso }}</span>
+                  <button
+                    type="button"
+                    class="font-semibold text-accent underline underline-offset-2"
+                    :class="focoAnillo"
+                    @click="resolverDocente"
+                  >
+                    Reintentar
+                  </button>
+                </p>
+              </div>
+            </div>
+          </section>
         </fieldset>
 
-        <div class="form-grid form-grid--incident">
-          <label class="form-field">
-            <span>Tipo de reporte <span class="required">*</span></span>
-            <select v-model="formulario.categoria" name="categoria" class="form-control">
-              <option value="" disabled>Seleccionar</option>
-              <option value="CONDUCTUAL">Conductual</option>
-              <option value="ACADEMICO">Académico</option>
-            </select>
-          </label>
-
-          <label v-if="esConductual" class="form-field">
-            <span>Artículo <span class="required">*</span></span>
-            <select v-model="formulario.articulo" name="articulo" class="form-control">
-              <option value="" disabled>Seleccionar</option>
-              <option
-                v-for="articulo in articulosDisponibles"
-                :key="articulo.id"
-                :value="articulo.id"
-              >
-                Art. {{ articulo.numero }} — {{ articulo.texto }}
-              </option>
-            </select>
-          </label>
-
-          <label class="form-field">
-            <span>Fecha</span>
-            <input v-model="formulario.fecha" type="date" name="fecha" class="form-control" />
-          </label>
-
-          <label class="form-field">
-            <span>Hora</span>
-            <input v-model="formulario.hora" type="time" name="hora" class="form-control" />
-          </label>
-
-          <label class="form-field">
-            <span>Docente</span>
-            <input
-              :value="docenteDerivado.docente || (docenteDerivado.cargando ? 'Consultando horario…' : '')"
-              type="text"
-              name="docente"
-              placeholder="Se completa según el horario"
-              :class="claseCampoAuto"
-              disabled
-            />
-          </label>
-
-          <label class="form-field">
-            <span>Asignatura</span>
-            <input
-              :value="estudiante ? docenteDerivado.asignatura || '—' : ''"
-              type="text"
-              name="asignatura"
-              placeholder="Se completa según el horario"
-              :class="claseCampoAuto"
-              disabled
-            />
-          </label>
-        </div>
-
-        <p
-          v-if="esConductual && !cargandoArticulos && !articulosDisponibles.length"
-          role="status"
-          class="field-error field-error--spaced"
-        >
-          No hay artículos registrados para la gravedad seleccionada.
-        </p>
-
-        <div v-if="esConductual" class="legal-box">
-          <p class="legal-title">Fundamento legal</p>
-          <fieldset class="choice-row">
-            <legend class="sr-only">Reglamento</legend>
-            <label
-              v-for="reglamento in REGLAMENTOS_REPORTE"
-              :key="reglamento"
-              :class="['choice', formulario.reglamento === reglamento ? 'is-selected' : '']"
-            >
-              <input
-                v-model="formulario.reglamento"
-                class="radio-mark"
-                type="radio"
-                name="reglamento"
-                :value="reglamento"
-              />
-              <span>{{ reglamento }}</span>
-            </label>
-          </fieldset>
-        </div>
-
-        <p
-          v-if="estudiante && docenteDerivado.aviso && !docenteDerivado.cargando"
-          role="status"
-          class="field-error field-error--spaced field-error--inline"
-        >
-          {{ docenteDerivado.aviso }}
+        <!-- Barra de acciones del formulario -->
+        <div class="flex flex-wrap items-center justify-end gap-2 rounded-ctl border border-line bg-surface p-4">
           <button
             type="button"
-            class="text-link"
-            @click="resolverDocente"
+            class="inline-flex h-10 items-center justify-center rounded-ctl border border-line-field bg-surface px-4 text-[15px] font-medium text-ink transition-colors hover:bg-surface-inset disabled:cursor-not-allowed disabled:opacity-50"
+            :class="focoAnillo"
+            :disabled="guardando"
+            @click="emit('cancel')"
           >
-            Reintentar
+            Cancelar
           </button>
-        </p>
-      </section>
-
-      <section class="form-card">
-        <div class="form-card-head">
-          <div class="form-card-heading">
-            <span class="step-badge" aria-hidden="true">3</span>
-            <h2 class="form-card-title">Descripción y acciones</h2>
-          </div>
+          <button
+            type="submit"
+            class="inline-flex h-10 items-center justify-center rounded-ctl bg-accent px-4 text-[15px] font-medium text-surface transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-50"
+            :class="focoAnillo"
+            :disabled="guardando || cargandoDatos || docenteDerivado.cargando || !estudiante"
+          >
+            {{ guardando ? 'Guardando…' : modoEdicion ? 'Guardar cambios' : 'Registrar reporte' }}
+          </button>
         </div>
-
-        <label class="form-field">
-          <span>Incidencia <span class="required">*</span></span>
-          <textarea
-            v-model="formulario.incidencia"
-            class="form-control form-control--area"
-            name="incidencia"
-            rows="4"
-          ></textarea>
-        </label>
-
-        <label class="form-field form-field--spaced">
-          <span>Art.88, LOPNNA: Derecho a la Defensa <span class="required">*</span></span>
-          <textarea
-            v-model="formulario.defensa"
-            class="form-control form-control--area"
-            name="defensa"
-            rows="3"
-          ></textarea>
-        </label>
-
-        <div
-          v-if="modoEdicion && reporte?.archivoNombre"
-          class="attachment-note"
-        >
-          <p class="attachment-note-title">Adjunto actual: {{ reporte.archivoNombre }}</p>
-          <label class="check-row">
-            <input v-model="formulario.quitarAdjunto" type="checkbox" class="check-mark" />
-            <span>Quitar este adjunto al guardar</span>
-          </label>
-        </div>
-
-        <p id="ayuda-adjunto" class="hint">
-          Formatos permitidos: {{ textoAdjunto }}.
-        </p>
-        <div
-          :class="['dropzone', arrastrando ? 'is-dragging' : '']"
-          @dragover.prevent="arrastrando = true"
-          @dragleave.prevent="arrastrando = false"
-          @drop.prevent="alSoltarArchivo"
-          @click="entradaArchivos?.click()"
-          @keydown.enter.prevent="entradaArchivos?.click()"
-          @keydown.space.prevent="entradaArchivos?.click()"
-          role="button"
-          tabindex="0"
-          aria-label="Adjuntar una imagen o archivo PDF"
-          aria-describedby="ayuda-adjunto"
-        >
-          <input
-            ref="entradaArchivos"
-            class="sr-only"
-            type="file"
-            :accept="ACEPTAR_ARCHIVOS"
-            @change="alSeleccionarArchivo"
-          />
-          <span class="dropzone-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 16V4" />
-              <path d="M7 9l5-5 5 5" />
-              <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-            </svg>
-          </span>
-          <span class="dropzone-text">
-            <span>
-              {{
-                formulario.archivo
-                  ? formulario.archivo.name
-                  : modoEdicion
-                    ? 'Arrastra otra imagen o PDF para reemplazar el adjunto (opcional)'
-                    : 'Arrastra una imagen o PDF (opcional) o haz clic para seleccionarlo'
-              }}
-            </span>
-            <button
-              v-if="formulario.archivo"
-              type="button"
-              class="text-link"
-              @click.stop="quitarArchivo"
-            >
-              Quitar
-            </button>
-          </span>
-        </div>
-      </section>
-    </fieldset>
-
-    <div class="form-actions">
-      <button
-        type="button"
-        class="btn btn-secondary"
-        :disabled="guardando"
-        @click="emit('cancel')"
-      >
-        Cancelar
-      </button>
-      <button
-        type="submit"
-        class="btn btn-primary"
-        :disabled="guardando || cargandoDatos || docenteDerivado.cargando || !estudiante"
-      >
-        {{ guardando ? 'Guardando…' : modoEdicion ? 'Guardar cambios' : 'Registrar reporte' }}
-      </button>
+      </aside>
     </div>
   </form>
 </template>
-
-<style scoped>
-/* ───────────── Tokens ───────────── */
-.reporte-form {
-  --line: rgba(15, 23, 42, 0.08);
-  --line-strong: rgba(15, 23, 42, 0.14);
-  --line-soft: rgba(15, 23, 42, 0.05);
-  --ink: #16202b;
-  --ink-soft: #64748b;
-  --ink-faint: #8b95a3;
-  --brand: #304bbc;
-  --brand-strong: #253d9f;
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --radius-panel: 20px;
-  --radius-control: 10px;
-  --radius-sm: 8px;
-  --radius-badge: 6px;
-  --shadow-card:
-    0 14px 28px -8px rgba(30, 41, 59, 0.1),
-    0 4px 10px -2px rgba(48, 75, 188, 0.06),
-    inset 0 2px 3px rgba(255, 255, 255, 0.95),
-    inset 0 -3px 6px rgba(148, 163, 184, 0.14);
-  position: relative;
-  display: grid;
-  width: 100%;
-  max-width: 1000px;
-  margin-inline: auto;
-  gap: 14px;
-  color: var(--ink);
-}
-
-/* ───────────── Avisos ───────────── */
-.form-alert {
-  padding: 9px 14px;
-  border: 1px solid rgba(178, 59, 50, 0.22);
-  border-radius: var(--radius-control);
-  background: #fdf1f0;
-  color: #8a1c14;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.form-notice {
-  margin: 0;
-  padding: 9px 14px;
-  border: 1px solid rgba(48, 75, 188, 0.14);
-  border-radius: var(--radius-control);
-  background: #eef3fb;
-  color: #233e47;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-/* ───────────── Paneles de sección ───────────── */
-.form-fieldset {
-  display: grid;
-  width: 100%;
-  gap: 14px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  transition: opacity 200ms var(--ease-out);
-}
-
-.form-fieldset:disabled {
-  opacity: 0.62;
-}
-
-.form-card {
-  padding: 14px 16px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: var(--radius-panel);
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(14px);
-  box-shadow: var(--shadow-card);
-}
-
-.form-card-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  margin: -14px -16px 14px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--line-soft);
-  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
-  background: #fcfdff;
-}
-
-.form-card-heading {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-
-.step-badge {
-  display: grid;
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
-  place-items: center;
-  border: 1px solid rgba(48, 75, 188, 0.16);
-  border-radius: var(--radius-badge);
-  background: #eef1fa;
-  color: var(--brand-strong);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-
-.form-card-title {
-  margin: 0;
-  color: var(--ink);
-  font-size: 14.5px;
-  font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: -0.012em;
-}
-
-.inline-field {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: #414b57;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-/* ───────────── Campos ───────────── */
-.form-field {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
-  color: #414b57;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.form-field--spaced {
-  margin-top: 10px;
-}
-
-.required {
-  color: #b23b32;
-  font-weight: 700;
-}
-
-.form-control {
-  width: 100%;
-  min-height: 38px;
-  padding: 7px 11px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-control);
-  background: #fff;
-  color: var(--ink);
-  font-size: 13.5px;
-  font-weight: 400;
-  box-shadow:
-    inset 0 3px 7px rgba(148, 163, 184, 0.24),
-    inset 0 -2px 3px rgba(255, 255, 255, 0.9),
-    0 2px 0 rgba(255, 255, 255, 0.75);
-  transition:
-    border-color 150ms ease,
-    box-shadow 150ms ease,
-    background-color 150ms ease;
-}
-
-.form-control:focus {
-  outline: none;
-  border-color: #3454c5;
-  box-shadow:
-    0 0 0 3px rgba(52, 84, 197, 0.14),
-    inset 0 2px 3px rgba(255, 255, 255, 0.9);
-}
-
-.form-control:disabled {
-  cursor: not-allowed;
-  border-color: var(--line);
-  background: #f4f6f8;
-  color: #5b6a72;
-}
-
-.form-control--auto {
-  background: #f8fafc;
-  color: #475569;
-}
-
-.form-control--area {
-  min-height: 96px;
-  resize: vertical;
-  line-height: 1.55;
-}
-
-.form-control--area[name='defensa'] {
-  min-height: 72px;
-}
-
-.nivel-select {
-  width: auto;
-  min-width: 124px;
-}
-
-/* ───────────── Buscador ───────────── */
-.search-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.search-field {
-  flex: 1;
-  min-width: 14rem;
-}
-
-.search-wrap {
-  position: relative;
-}
-
-.search-icon {
-  position: absolute;
-  top: 50%;
-  left: 11px;
-  color: var(--ink-faint);
-  pointer-events: none;
-  transform: translateY(-50%);
-}
-
-.search-input {
-  padding-left: 34px;
-}
-
-.suggestions {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  left: 0;
-  z-index: 40;
-  max-height: 19rem;
-  margin: 0;
-  padding: 4px;
-  overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: #fff;
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.06),
-    0 18px 40px -20px rgba(15, 23, 42, 0.32);
-  list-style: none;
-  transform-origin: top left;
-  animation: pop-in 160ms var(--ease-out) both;
-}
-
-.suggestion-item {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 9px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color 150ms ease,
-    transform 120ms var(--ease-out);
-}
-
-.suggestion-item:active {
-  transform: scale(0.99);
-}
-
-.suggestion-body {
-  min-width: 0;
-}
-
-.suggestion-title {
-  display: block;
-  overflow: hidden;
-  color: #1b2a2f;
-  font-size: 13px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.suggestion-meta {
-  display: block;
-  overflow: hidden;
-  color: #59606c;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.suggestion-cta {
-  flex-shrink: 0;
-  color: var(--brand);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.field-error {
-  margin: 8px 0 0;
-  color: #8a1c14;
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.field-hint {
-  color: var(--ink-faint);
-  font-size: 10px;
-  font-weight: 400;
-  line-height: 1.4;
-}
-
-.field-error--spaced {
-  margin-top: 10px;
-}
-
-.field-error--inline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .suggestion-item:hover {
-    background: #eef3fb;
-  }
-}
-
-/* ───────────── Rejillas ───────────── */
-.form-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 11px 12px;
-}
-
-.form-grid--student {
-  margin-top: 10px;
-}
-
-/* ───────────── Fundamento legal ───────────── */
-.legal-box {
-  margin-top: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-control);
-  background: #f8fafc;
-}
-
-.legal-title {
-  margin: 0 0 7px;
-  color: #55606d;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
-
-.choice-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.choice {
-  position: relative;
-  display: inline-flex;
-  min-height: 32px;
-  align-items: center;
-  gap: 7px;
-  padding: 0 11px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: #fff;
-  color: #414b57;
-  font-size: 12px;
-  font-weight: 600;
-  box-shadow:
-    inset 0 1px 1.5px rgba(255, 255, 255, 0.75),
-    inset 0 -1.5px 2.5px rgba(15, 23, 42, 0.08);
-  cursor: pointer;
-  transition:
-    transform 150ms var(--ease-out),
-    color 150ms ease,
-    border-color 150ms ease,
-    background-color 150ms ease,
-    box-shadow 150ms ease;
-}
-
-.choice::before {
-  content: '';
-  width: 11px;
-  height: 11px;
-  flex-shrink: 0;
-  border: 1.5px solid currentColor;
-  border-radius: 999px;
-  opacity: 0.35;
-}
-
-.choice:active {
-  transform: scale(0.97);
-}
-
-.choice:focus-within {
-  outline: 2px solid #3454c5;
-  outline-offset: 2px;
-}
-
-.choice.is-selected {
-  border-color: rgba(48, 75, 188, 0.5);
-  background: #eef1fa;
-  color: #253d9f;
-  box-shadow: inset 0 0 0 1px rgba(48, 75, 188, 0.38);
-}
-
-.choice.is-selected::before {
-  border-color: currentColor;
-  background: currentColor;
-  box-shadow: inset 0 0 0 2px #eef1fa;
-  opacity: 1;
-}
-
-.radio-mark {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  opacity: 0;
-  pointer-events: none;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .choice:not(.is-selected):hover {
-    border-color: rgba(72, 92, 168, 0.4);
-    background: #f7f8fc;
-  }
-}
-
-/* ───────────── Gravedad ───────────── */
-.severity-fieldset {
-  margin: 12px 0 14px;
-  padding: 0;
-  border: 0;
-}
-
-.severity-legend {
-  margin-bottom: 7px;
-  color: #414b57;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.severity-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.severity {
-  position: relative;
-  display: flex;
-  min-width: 150px;
-  min-height: 48px;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 1px;
-  padding: 8px 12px 8px 34px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  line-height: 1.25;
-  text-align: left;
-  cursor: pointer;
-  box-shadow:
-    inset 0 1px 1.5px rgba(255, 255, 255, 0.75),
-    inset 0 -1.5px 2.5px rgba(15, 23, 42, 0.08);
-  transition:
-    transform 150ms var(--ease-out),
-    border-color 150ms ease,
-    background-color 150ms ease,
-    box-shadow 150ms ease;
-}
-
-.severity::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 12px;
-  width: 12px;
-  height: 12px;
-  border: 1.5px solid currentColor;
-  border-radius: 999px;
-  opacity: 0.45;
-  transform: translateY(-50%);
-}
-
-.severity:active {
-  transform: scale(0.98);
-}
-
-.severity:focus-within {
-  outline: 2px solid #3454c5;
-  outline-offset: 2px;
-}
-
-.severity--grave {
-  border-color: rgba(114, 82, 11, 0.14);
-  background: #fdf7e7;
-  color: #6b4e0a;
-}
-
-.severity--mild {
-  border-color: rgba(40, 93, 59, 0.14);
-  background: #eef8f2;
-  color: #285d3b;
-}
-
-.severity.is-selected {
-  border-color: currentColor;
-  background: #fff;
-  box-shadow: inset 0 0 0 1px currentColor;
-}
-
-.severity.is-selected::before {
-  background: currentColor;
-  box-shadow: inset 0 0 0 2.5px #fff;
-  opacity: 1;
-}
-
-.severity-title {
-  font-size: 13.5px;
-  font-weight: 700;
-}
-
-.severity-note {
-  font-size: 10.5px;
-  font-weight: 400;
-  opacity: 0.75;
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-/* ───────────── Adjunto ───────────── */
-.attachment-note {
-  margin-top: 10px;
-  padding: 8px 11px;
-  border: 1px solid rgba(48, 75, 188, 0.1);
-  border-radius: var(--radius-sm);
-  background: #eef3fb;
-  color: #233e47;
-  font-size: 11.5px;
-}
-
-.attachment-note-title {
-  margin: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.check-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 3px;
-  cursor: pointer;
-}
-
-.check-mark {
-  accent-color: #304bbc;
-}
-
-.hint {
-  margin: 10px 0 0;
-  color: var(--ink-faint);
-  font-size: 10.5px;
-}
-
-.dropzone {
-  display: flex;
-  min-height: 96px;
-  margin-top: 5px;
-  padding: 14px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: 1px dashed rgba(15, 23, 42, 0.18);
-  border-radius: var(--radius-control);
-  background: #f8fafc;
-  color: #414b57;
-  font-size: 12.5px;
-  text-align: center;
-  cursor: pointer;
-  transition:
-    transform 160ms var(--ease-out),
-    border-color 150ms ease,
-    background-color 150ms ease,
-    color 150ms ease;
-}
-
-.dropzone:active {
-  transform: scale(0.99);
-}
-
-.dropzone:focus-visible {
-  outline: 2px solid #3454c5;
-  outline-offset: 1px;
-}
-
-.dropzone.is-dragging {
-  border-color: #3454c5;
-  background: #eef1fa;
-  color: var(--brand-strong);
-  transform: scale(1.005);
-}
-
-.dropzone-icon {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: #fff;
-  color: var(--ink-soft);
-  transition:
-    transform 160ms var(--ease-out),
-    border-color 150ms ease,
-    color 150ms ease;
-}
-
-.dropzone.is-dragging .dropzone-icon {
-  border-color: rgba(48, 75, 188, 0.22);
-  color: var(--brand);
-  transform: translateY(-2px);
-}
-
-.dropzone-text {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  overflow-wrap: anywhere;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .dropzone:hover {
-    border-color: rgba(48, 75, 188, 0.4);
-    background: #f2f5fb;
-  }
-}
-
-/* ───────────── Botones ───────────── */
-.btn {
-  display: inline-flex;
-  min-height: 38px;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0 14px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  font-size: 12.5px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    transform 150ms var(--ease-out),
-    background-color 160ms ease,
-    border-color 160ms ease,
-    color 160ms ease;
-}
-
-.btn:active {
-  transform: scale(0.97);
-}
-
-.btn:focus-visible {
-  outline: 2px solid #3454c5;
-  outline-offset: 2px;
-}
-
-.btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.btn-sm {
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: var(--radius-sm);
-  font-size: 11.5px;
-}
-
-.btn-primary {
-  border-color: var(--brand);
-  background: var(--brand);
-  color: #fff;
-  font-weight: 700;
-  box-shadow:
-    0 8px 18px -4px rgba(48, 75, 188, 0.38),
-    inset 0 2px 2px rgba(255, 255, 255, 0.35),
-    inset 0 -3px 5px rgba(15, 23, 42, 0.25);
-}
-
-.btn-secondary {
-  border-color: var(--line);
-  background: #fff;
-  color: #334155;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .btn-primary:hover:not(:disabled) {
-    border-color: var(--brand-strong);
-    background: var(--brand-strong);
-  }
-
-  .btn-secondary:hover:not(:disabled) {
-    border-color: var(--line-strong);
-    background: #f6f8fb;
-  }
-}
-
-.text-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #3454c5;
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.text-link:focus-visible {
-  outline: 2px solid #3454c5;
-  outline-offset: 2px;
-}
-
-.form-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  padding-top: 2px;
-}
-
-/* ───────────── Rejillas responsivas ───────────── */
-@media (min-width: 521px) {
-  .form-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .form-field--wide {
-    grid-column: span 2;
-  }
-}
-
-@media (min-width: 761px) {
-  .form-grid--incident {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 520px) {
-  .form-card {
-    padding: 12px 12px 14px;
-  }
-
-  .form-card-head {
-    margin: -12px -12px 12px;
-    padding: 10px 12px;
-  }
-
-  .severity {
-    flex: 1 1 100%;
-  }
-}
-
-/* ───────────── Movimiento y accesibilidad ───────────── */
-@keyframes pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes fade-only {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .btn,
-  .choice,
-  .severity,
-  .dropzone,
-  .dropzone-icon,
-  .suggestion-item,
-  .form-control,
-  .form-fieldset {
-    transition-duration: 1ms;
-  }
-
-  .btn:active,
-  .choice:active,
-  .severity:active,
-  .dropzone:active,
-  .dropzone.is-dragging,
-  .dropzone.is-dragging .dropzone-icon,
-  .suggestion-item:active {
-    transform: none;
-  }
-
-  .suggestions {
-    animation: fade-only 160ms ease both;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .form-card {
-    background: #fff;
-    backdrop-filter: none;
-  }
-}
-</style>

@@ -1,4 +1,87 @@
-@import "tailwindcss";
+﻿@import "tailwindcss";
+
+/* Tokens de diseño usados por la vista de Auditoría (nombres propios para no
+   pisar los tokens por defecto de Tailwind usados por el resto de vistas). */
+@theme {
+  --font-ui: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-data: "IBM Plex Mono", Consolas, "Courier New", monospace;
+
+  --color-shell: #233e47;
+  --color-shell-deep: #1a2f36;
+  --color-shell-raised: #2f4d58;
+  --color-shell-text: #b7c6d9;
+  --color-shell-muted: #91a5c9;
+
+  --color-ink: #1b2a2f;
+  --color-ink-soft: #34434b;
+  --color-ink-muted: #4a5a63;
+
+  --color-canvas: #f1f4f5;
+  --color-surface: #ffffff;
+  --color-surface-head: #e8edf0;
+  --color-surface-inset: #f4f6f6;
+
+  --color-line: #d5dbe6;
+  --color-line-soft: #e3e8ee;
+  --color-line-field: #7b8896;
+
+  --color-accent: #2c4a7a;
+  --color-accent-strong: #223a63;
+  --color-accent-focus: #3454c5;
+  --color-accent-soft: #e6ecf6;
+
+  --color-error: #8a1c14;
+  --color-error-soft: #fbd5d2;
+  --color-warn: #6b4200;
+  --color-warn-soft: #fdebc0;
+  --color-ok: #14532d;
+  --color-ok-soft: #dcf0e3;
+
+  --color-tag-entrada: #e4ead3;
+  --color-tag-salida: #dbe6f3;
+
+  --radius-tag: 4px;
+  --radius-ctl: 6px;
+  --radius-modal: 8px;
+}
+
+@layer base {
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Scrollbars limitados al contenedor de Auditoría para no afectar otras vistas. */
+.auditoria-planilla {
+  scrollbar-color: #b8c2d3 #f1f4f5;
+  scrollbar-width: thin;
+}
+.auditoria-planilla * {
+  scrollbar-color: #b8c2d3 #f1f4f5;
+  scrollbar-width: thin;
+}
+.auditoria-planilla ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.auditoria-planilla ::-webkit-scrollbar-track {
+  background: #f1f4f5;
+}
+.auditoria-planilla ::-webkit-scrollbar-thumb {
+  background: #c3ccd6;
+  border: 2px solid #f1f4f5;
+  border-radius: 8px;
+}
+.auditoria-planilla ::-webkit-scrollbar-thumb:hover {
+  background: #a8b4c2;
+}
 
 /* Fondo mesh compartido: el mismo que usa la vista de Pases en todas las páginas. */
 :root {

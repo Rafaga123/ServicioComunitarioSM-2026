@@ -4,9 +4,7 @@
 //     -> { items, total, offset, size }
 //   GET /auditorias/{id} -> PeticionAuditoria
 //
-// Los filtros de texto se resuelven en el backend (ilike), así que no hace
-// falta traer la lista completa para filtrar. `listarTodasAuditorias` existe
-// solo para exportar a CSV todas las coincidencias.
+// Los filtros de texto se resuelven en el backend (ilike).
 import { apiFetch } from './api'
 
 const RECURSO = '/auditorias/'
@@ -67,9 +65,9 @@ export const aAuditoria = (registro) => ({
 })
 
 const paramsDe = ({ usuario, modulo, accion, fecha } = {}) => ({
-  usuario: usuario || undefined,
+  usuario: usuario?.trim() || undefined,
   modulo: modulo || undefined,
-  accion: accion || undefined,
+  accion: accion?.trim() || undefined,
   fecha: fecha || undefined,
 })
 
@@ -104,27 +102,6 @@ export async function listarAuditorias({
     size: data?.size ?? tamano,
     page: pagina,
   }
-}
-
-/** Todas las coincidencias de los filtros actuales, para exportar a CSV. */
-export async function listarTodasAuditorias(filtros = {}) {
-  const items = []
-  let page = 1
-  let total
-
-  do {
-    const respuesta = await listarAuditorias({
-      ...filtros,
-      page,
-      size: MAXIMO_POR_PAGINA,
-    })
-    items.push(...respuesta.items)
-    total = respuesta.total
-    page += 1
-    if (!respuesta.items.length) break
-  } while (items.length < total)
-
-  return { items, total }
 }
 
 export async function obtenerAuditoria(id) {
