@@ -2,6 +2,7 @@
 
 from sqlmodel import select
 
+from app.core.semilla import ARTICULOS_BASE, sembrar_articulos
 from app.models.db import Articulos
 from app.models.enums import NivelGravedad
 
@@ -27,6 +28,33 @@ def test_catalogo_tiene_articulos_combinados_y_68_duplicado(cliente, auth):
   assert {a["gravedad"] for a in por_numero["68"]} == {"LEVE", "GRAVE"}
   assert [a["numero"] for a in por_numero["36 y 37"]] == ["36 y 37"]
   assert por_numero["71 y 75"][0]["gravedad"] == "GRAVE"
+
+
+def test_textos_de_articulos_empiezan_en_mayuscula_y_sin_punto_final():
+  for numero, texto, gravedad in ARTICULOS_BASE:
+    assert texto[:1].isupper(), (numero, gravedad, texto)
+    assert not texto.endswith(".") or texto.endswith("etc."), (numero, texto)
+
+
+def test_articulos_corrigieron_erratas_conocidas():
+  textos = {numero: texto for numero, texto, _ in ARTICULOS_BASE}
+
+  assert textos["44"].endswith("gestual o escrita")
+  assert textos["59"] == "Indisciplina cuando el profesor no ha llegado"
+  assert textos["67"] == "Echar pica-pica a personas o inmuebles"
+
+
+def test_sembrar_articulos_actualiza_textos_existentes(sesion):
+  articulo = _articulo(sesion, "20", NivelGravedad.leve)
+  articulo.texto = "texto viejo"
+  sesion.add(articulo)
+  sesion.commit()
+
+  creados = sembrar_articulos(sesion)
+  sesion.commit()
+
+  assert creados == 0
+  assert sesion.get(Articulos, articulo.id).texto == "No portar el traje escolar"
 
 
 def test_reporte_academico_no_lleva_articulo_ni_reglamento(cliente, auth, datos):
