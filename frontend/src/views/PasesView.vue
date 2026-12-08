@@ -341,10 +341,6 @@ const buscar = async () => {
       errorBusqueda.value = 'No se encontró ningún estudiante con ese dato.'
       return
     }
-    if (items.length === 1) {
-      seleccionarEstudiante(items[0])
-      return
-    }
     resultados.value = items
   } catch (e) {
     if (solicitud !== solicitudBusqueda) return
