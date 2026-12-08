@@ -6,6 +6,15 @@ import {
   useRoute,
   useRouter,
 } from 'vue-router'
+import {
+  ArrowPathIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  MagnifyingGlassIcon,
+  PlusIcon,
+  XMarkIcon,
+} from '@heroicons/vue/24/outline'
 import ReporteFicha from '@/components/reportes/ReporteFicha.vue'
 import ReporteIncidente from '@/components/reportes/ReporteIncidente.vue'
 import { nomEst } from '@/components/gestion-academica/helpers'
@@ -33,8 +42,9 @@ const cargando = ref(true)
 const guardando = ref(false)
 const error = ref('')
 const exito = ref('')
+const actualizadoA = ref('')
 const paginaActual = ref(1)
-const reportesPorPagina = 10
+const reportesPorPagina = ref(10)
 const totalReportes = ref(0)
 
 const filtros = ref({
@@ -44,14 +54,17 @@ const filtros = ref({
   nivel: '',
 })
 
-const hayFiltros = computed(() =>
-  Boolean(
-    filtros.value.idEstudiante
-      || filtros.value.gravedad
-      || filtros.value.categoria
-      || filtros.value.nivel,
-  ),
+const cantidadFiltros = computed(
+  () =>
+    [
+      filtros.value.idEstudiante,
+      filtros.value.gravedad,
+      filtros.value.categoria,
+      filtros.value.nivel,
+    ].filter(Boolean).length,
 )
+
+const hayFiltros = computed(() => cantidadFiltros.value > 0)
 
 // Buscador on-demand: el backend no filtra reportes por texto de estudiante,
 // así que se resuelve el id con /estudiantes/buscar y se filtra por id en el
@@ -86,10 +99,10 @@ const idEliminando = ref(null)
 const formularioRef = ref(null)
 const fichaEstado = ref(null)
 const modalEliminar = ref(null)
+const busquedaEstudianteRef = ref(null)
+const tabHistorialRef = ref(null)
+const tabFormularioRef = ref(null)
 let permitirNavegacion = false
-
-const claseCelda = 'cell'
-const claseEncabezado = 'cell cell-head'
 
 let solicitudCarga = 0
 let temporizadorFiltros = null
@@ -97,6 +110,21 @@ let temporizadorEstudiante = null
 let solicitudEstudiante = 0
 let temporizadorToast = null
 let toastPausado = false
+
+const enfocarBusqueda = () => {
+  if (vista.value === 'listado' && window.matchMedia('(min-width: 1024px)').matches) {
+    nextTick(() => busquedaEstudianteRef.value?.focus())
+  }
+}
+
+const marcarActualizado = () => {
+  actualizadoA.value = new Intl.DateTimeFormat('es-VE', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date())
+}
 
 function programarCierreToast() {
   clearTimeout(temporizadorToast)
@@ -148,7 +176,7 @@ async function cargarReportes() {
   try {
     const respuesta = await listarReportes({
       page: paginaActual.value,
-      size: reportesPorPagina,
+      size: reportesPorPagina.value,
       idEstudiante: filtros.value.idEstudiante || undefined,
       gravedad: filtros.value.gravedad || undefined,
       categoria: filtros.value.categoria || undefined,
@@ -157,12 +185,13 @@ async function cargarReportes() {
     if (solicitud !== solicitudCarga) return
     reportes.value = respuesta.items
     totalReportes.value = respuesta.total
-    const paginas = Math.max(1, Math.ceil(respuesta.total / reportesPorPagina))
-    if (paginaActual.value > paginas) {
-      paginaActual.value = paginas
+    const paginasTotales = Math.max(1, Math.ceil(respuesta.total / reportesPorPagina.value))
+    if (paginaActual.value > paginasTotales) {
+      paginaActual.value = paginasTotales
       cargarReportes()
       return
     }
+    marcarActualizado()
   } catch (e) {
     if (solicitud !== solicitudCarga) return
     reportes.value = []
@@ -174,40 +203,45 @@ async function cargarReportes() {
 }
 
 const totalPaginas = computed(() =>
-  Math.max(1, Math.ceil(totalReportes.value / reportesPorPagina)),
+  Math.max(1, Math.ceil(totalReportes.value / reportesPorPagina.value)),
 )
+const desde = computed(() =>
+  totalReportes.value ? (paginaActual.value - 1) * reportesPorPagina.value + 1 : 0,
+)
+const hasta = computed(() =>
+  Math.min(paginaActual.value * reportesPorPagina.value, totalReportes.value),
+)
+const cargandoInicial = computed(() => cargando.value && !reportes.value.length)
 
-const reportesPaginados = computed(() => reportes.value)
-
-// Métricas presentacionales de la página actual para el panel de resumen.
-// Se calculan sobre los reportes ya cargados; no cambian la consulta al backend.
-const totalEnPagina = computed(() => reportes.value.length)
+// Cifras de alcance explícito para la línea de resumen del listado.
 const gravesEnPagina = computed(
   () => reportes.value.filter((reporte) => reporte.gravedad === 'GRAVE').length,
-)
-const conductualesEnPagina = computed(
-  () => reportes.value.filter((reporte) => reporte.categoria === 'CONDUCTUAL').length,
-)
-const academicosEnPagina = computed(
-  () => reportes.value.filter((reporte) => reporte.categoria === 'ACADEMICO').length,
 )
 const conAdjuntoEnPagina = computed(
   () => reportes.value.filter((reporte) => Boolean(reporte.archivoNombre)).length,
 )
-const porcentajeConductual = computed(() =>
-  totalEnPagina.value
-    ? Math.round((conductualesEnPagina.value / totalEnPagina.value) * 100)
-    : 0,
-)
-const porcentajeAcademico = computed(() =>
-  totalEnPagina.value ? 100 - porcentajeConductual.value : 0,
-)
+
+const paginas = computed(() => {
+  const total = totalPaginas.value
+  const actual = paginaActual.value
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
+
+  const numeros = new Set([1, total, actual - 1, actual, actual + 1])
+  if (actual <= 4) [2, 3, 4, 5].forEach((n) => numeros.add(n))
+  if (actual >= total - 3) [total - 4, total - 3, total - 2, total - 1].forEach((n) => numeros.add(n))
+
+  const ordenados = [...numeros].filter((n) => n >= 1 && n <= total).sort((a, b) => a - b)
+  return ordenados.flatMap((n, i) => (i && n - ordenados[i - 1] > 1 ? ['…', n] : [n]))
+})
 
 function irPagina(n) {
   const destino = Math.min(Math.max(1, n), totalPaginas.value)
   if (destino === paginaActual.value) return
   paginaActual.value = destino
   cargarReportes()
+  nextTick(() => {
+    document.getElementById('rep-tabla')?.scrollIntoView({ block: 'nearest' })
+  })
 }
 
 watch(
@@ -221,6 +255,12 @@ watch(
     }, 300)
   },
 )
+
+watch(reportesPorPagina, () => {
+  clearTimeout(temporizadorFiltros)
+  paginaActual.value = 1
+  cargarReportes()
+})
 
 async function buscarEstudianteFiltro() {
   clearTimeout(temporizadorEstudiante)
@@ -303,10 +343,12 @@ function limpiarEstudianteFiltro() {
     paginaActual.value = 1
     cargarReportes()
   }
+  enfocarBusqueda()
 }
 
 function limpiarFiltros() {
   clearTimeout(temporizadorEstudiante)
+  clearTimeout(temporizadorFiltros)
   solicitudEstudiante += 1
   terminoEstudiante.value = ''
   resultadosEstudiante.value = []
@@ -315,6 +357,7 @@ function limpiarFiltros() {
   filtros.value = { idEstudiante: null, gravedad: '', categoria: '', nivel: '' }
   paginaActual.value = 1
   cargarReportes()
+  enfocarBusqueda()
 }
 
 async function cargarFicha(id) {
@@ -363,7 +406,11 @@ watch(
   { immediate: true },
 )
 
-onMounted(cargarReportes)
+onMounted(() => {
+  cargarReportes()
+  enfocarBusqueda()
+})
+
 onBeforeUnmount(() => {
   clearTimeout(temporizadorFiltros)
   clearTimeout(temporizadorEstudiante)
@@ -373,6 +420,7 @@ onBeforeUnmount(() => {
 })
 
 function irNuevo() {
+  if (vista.value === 'formulario' && !idEdicion.value) return
   error.value = ''
   exito.value = ''
   router.push({ name: 'reportes', query: { vista: 'nuevo' } })
@@ -385,11 +433,29 @@ function irEditar(id) {
 }
 
 function volverListado() {
+  if (vista.value === 'listado') return
   if (!confirmarSalidaFormulario()) return
   permitirNavegacion = true
   router.push({ name: 'reportes' }).finally(() => {
     permitirNavegacion = false
+    enfocarBusqueda()
   })
+}
+
+function alNavegarPestanas(evento) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(evento.key)) return
+  evento.preventDefault()
+
+  if (evento.key === 'Home' || (evento.key === 'ArrowLeft' && vista.value === 'formulario')) {
+    volverListado()
+    nextTick(() => tabHistorialRef.value?.focus())
+    return
+  }
+
+  if (evento.key === 'End' || (evento.key === 'ArrowRight' && vista.value === 'listado')) {
+    irNuevo()
+    nextTick(() => tabFormularioRef.value?.focus())
+  }
 }
 
 function cerrarExito() {
@@ -413,26 +479,6 @@ function formatearFecha(fecha) {
   const meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
   const [anio, mes, numeroDia] = dia.split('-')
   return `${Number(numeroDia)} ${meses[Number(mes) - 1] || mes} ${anio}`
-}
-
-// Iniciales seguras ante caracteres compuestos; es puramente presentacional.
-function iniciales(nombre) {
-  const partes = String(nombre || '').trim().split(/\s+/).filter(Boolean)
-  if (!partes.length) return '—'
-  const primera = [...partes[0]][0] || ''
-  const segunda = partes.length > 1 ? ([...partes[1]][0] || '') : ''
-  return `${primera}${segunda}`.toUpperCase() || '—'
-}
-
-const claseTipo = (categoria) =>
-  categoria === 'ACADEMICO'
-    ? 'pill pill-academic'
-    : 'pill pill-conductual'
-
-function claseGravedad(gravedad) {
-  return gravedad === 'GRAVE'
-    ? 'pill pill-grave'
-    : 'pill pill-mild'
 }
 
 function guardarDescarga({ blob, nombre }, nombrePorDefecto) {
@@ -501,7 +547,7 @@ async function guardarReporte(datos) {
     }
 
     await cargarReportes()
-    exito.value = `Reporte #${guardado.id} ${id ? 'actualizado' : 'registrado'}.${avisoAdjunto}`
+    exito.value = `Reporte N.º ${guardado.id} ${id ? 'actualizado' : 'registrado'}.${avisoAdjunto}`
     permitirNavegacion = true
     router.push({ name: 'reportes', query: { ver: String(guardado.id) } }).finally(() => {
       permitirNavegacion = false
@@ -523,409 +569,620 @@ async function eliminarReporteConfirmado() {
     await eliminarReporte(id)
     await cargarReportes()
     router.push({ name: 'reportes' })
-    exito.value = `Reporte #${id} eliminado.`
+    exito.value = `Reporte N.º ${id} eliminado.`
   } catch (e) {
     error.value = e?.message || 'No se pudo eliminar el reporte.'
   }
 }
+
+const anchosEsqueleto = ['w-10', 'w-28', 'w-36', 'w-28', 'w-full max-w-[300px]', 'w-24']
+const claseCampo =
+  'h-10 w-full rounded-ctl border border-line-field bg-surface text-[15px] text-ink transition-colors placeholder:text-ink-muted focus:border-accent-focus focus:outline-none focus:ring-2 focus:ring-accent-focus'
+const focoAnillo =
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-focus'
 </script>
 
 <template>
-  <main class="reportes-view">
-    <div v-if="error" role="alert" class="alert alert-error">
-      <span>{{ error }}</span>
-      <button type="button" class="btn btn-secondary btn-sm" @click="cargarReportes">
-        Reintentar
-      </button>
-    </div>
-
-    <div
-      v-if="exito && vista === 'listado' && !verId"
-      class="toast"
-      role="status"
-      @mouseenter="pausarToast"
-      @mouseleave="reanudarToast"
-      @focusin="pausarToast"
-      @focusout="reanudarToast"
-    >
-      <span class="toast-text">{{ exito }}</span>
-      <button type="button" class="toast-close" aria-label="Cerrar notificación" @click="cerrarExito">
-        ×
-      </button>
-    </div>
-
-    <div v-if="vista === 'listado'" class="view-stack">
-      <header class="page-head">
-        <div class="page-head-text">
-          <p class="eyebrow">Reportes</p>
-          <h1 class="page-title">Historial de reportes</h1>
-          <p class="page-meta">
-            Incidencias conductuales y académicas ·
-            {{ totalReportes }} {{ totalReportes === 1 ? 'registro' : 'registros' }}
+  <div
+    class="reportes-planilla relative -m-6 min-h-[calc(100%+3rem)] bg-canvas px-6 py-6 font-ui text-ink selection:bg-accent-soft selection:text-ink md:-m-8 md:min-h-[calc(100%+4rem)] md:px-8 md:py-8"
+  >
+    <div class="mx-auto w-full max-w-[1320px]">
+      <header class="flex flex-wrap items-start justify-between gap-4">
+        <div class="min-w-0">
+          <p class="text-[12px] font-semibold uppercase tracking-[0.1em] text-ink-muted">
+            Reportes
+          </p>
+          <h1 class="mt-1 text-2xl font-semibold leading-tight tracking-[-0.01em] text-ink">
+            {{
+              vista === 'formulario'
+                ? idEdicion
+                  ? `Editar reporte N.º ${idEdicion}`
+                  : 'Registrar reporte'
+                : 'Historial de reportes'
+            }}
+          </h1>
+          <p class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-ink-muted">
+            <template v-if="vista === 'listado'">
+              <span>
+                <span class="font-data tabular-nums text-ink-soft">{{ totalReportes }}</span>
+                {{ totalReportes === 1 ? 'registro' : 'registros' }}
+              </span>
+              <span class="text-line" aria-hidden="true">·</span>
+              <span v-if="hayFiltros">
+                <span class="font-data tabular-nums text-ink-soft">{{ cantidadFiltros }}</span>
+                {{ cantidadFiltros === 1 ? 'filtro activo' : 'filtros activos' }}
+              </span>
+              <span v-else>Todos los registros</span>
+              <span class="text-line" aria-hidden="true">·</span>
+              <span>
+                {{ actualizadoA ? 'Actualizado' : 'Sin actualizar' }}
+                <span v-if="actualizadoA" class="font-data tabular-nums text-ink-soft">
+                  {{ actualizadoA }}
+                </span>
+              </span>
+            </template>
+            <template v-else>
+              <span>
+                {{
+                  idEdicion
+                    ? 'Modificación de incidencia y respaldo reglamentario'
+                    : 'Registro de incidencia conductual o académica con respaldo reglamentario'
+                }}
+              </span>
+            </template>
           </p>
         </div>
-        <button type="button" class="btn btn-primary" @click="irNuevo">
-          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          Nuevo reporte
-        </button>
-      </header>
 
-      <section class="kpi-strip" aria-label="Métricas del historial">
-        <div class="kpi">
-          <span class="kpi-label">
-            <span class="kpi-dot kpi-dot--brand" aria-hidden="true"></span>
-            Total
-          </span>
-          <span class="kpi-value">{{ totalReportes }}</span>
-          <span class="kpi-hint">{{ hayFiltros ? 'coincidencias' : 'en el historial' }}</span>
-        </div>
-        <div class="kpi">
-          <span class="kpi-label">
-            <span class="kpi-dot kpi-dot--neutral" aria-hidden="true"></span>
-            En página
-          </span>
-          <span class="kpi-value">{{ totalEnPagina }}</span>
-          <span class="kpi-hint">de {{ reportesPorPagina }} por página</span>
-        </div>
-        <div class="kpi">
-          <span class="kpi-label">
-            <span class="kpi-dot kpi-dot--warn" aria-hidden="true"></span>
-            Graves
-          </span>
-          <span class="kpi-value">{{ gravesEnPagina }}</span>
-          <span class="kpi-hint">en esta página</span>
-        </div>
-        <div class="kpi">
-          <span class="kpi-label">
-            <span class="kpi-dot kpi-dot--success" aria-hidden="true"></span>
-            Adjuntos
-          </span>
-          <span class="kpi-value">{{ conAdjuntoEnPagina }}</span>
-          <span class="kpi-hint">en esta página</span>
-        </div>
-        <div class="kpi-composition">
-          <div class="composition-head">
-            <span class="kpi-label">Composición</span>
-            <span class="composition-counts">
-              {{ conductualesEnPagina }} conductuales · {{ academicosEnPagina }} académicas
-            </span>
-          </div>
-          <div
-            class="composition-bar"
-            role="img"
-            :aria-label="`Distribución de esta página: ${conductualesEnPagina} conductuales y ${academicosEnPagina} académicas`"
-          >
-            <span
-              class="composition-segment composition-segment--conductual"
-              :style="{ width: `${porcentajeConductual}%` }"
-            ></span>
-            <span
-              class="composition-segment composition-segment--academico"
-              :style="{ width: `${porcentajeAcademico}%` }"
-            ></span>
-          </div>
-          <div class="composition-legend">
-            <span>
-              <i class="dot dot-conductual" aria-hidden="true"></i>
-              Conductual <strong>{{ porcentajeConductual }}%</strong>
-            </span>
-            <span>
-              <i class="dot dot-academico" aria-hidden="true"></i>
-              Académica <strong>{{ porcentajeAcademico }}%</strong>
-            </span>
-          </div>
-        </div>
-      </section>
-
-      <section class="panel table-panel" aria-label="Lista de reportes">
-        <div class="toolbar">
-          <div class="field field-student">
-            <label for="filtro-estudiante">Buscar estudiante</label>
-            <div class="search-shell">
-              <svg
-                aria-hidden="true"
-                class="search-icon"
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-              >
-                <circle cx="11" cy="11" r="7" />
-                <path d="M20 20l-3.5-3.5" />
-              </svg>
-              <input
-                id="filtro-estudiante"
-                v-model="terminoEstudiante"
-                type="search"
-                autocomplete="off"
-                placeholder="Cédula, nombre o apellido"
-                class="control control--search"
-              />
-              <button
-                v-if="terminoEstudiante || estudianteSeleccionado"
-                type="button"
-                class="field-clear"
-                @click="limpiarEstudianteFiltro"
-              >
-                Limpiar
-              </button>
-              <ul v-if="resultadosEstudiante.length" class="suggestions">
-                <li v-for="est in resultadosEstudiante" :key="est.id">
-                  <button
-                    type="button"
-                    class="suggestion-item"
-                    @click="seleccionarEstudianteFiltro(est)"
-                  >
-                    <span class="suggestion-title">{{ nomEst(est) }}</span>
-                    <span class="suggestion-meta">
-                      V-{{ est.cedula }} · {{ etiquetaNivel(est.nivel) }}
-                    </span>
-                  </button>
-                </li>
-              </ul>
-            </div>
-            <p v-if="errorBusquedaEstudiante" role="alert" class="field-note field-note-error">
-              {{ errorBusquedaEstudiante }}
-            </p>
-            <p v-else-if="buscandoEstudiante" role="status" class="field-note">
-              Buscando…
-            </p>
-            <p v-else-if="estudianteSeleccionado" role="status" class="field-note field-note-ok">
-              Filtrando por {{ nomEst(estudianteSeleccionado) }}
-            </p>
-          </div>
-
-          <div class="segmented" role="group" aria-label="Gravedad del reporte">
-            <button
-              type="button"
-              class="segmented-btn"
-              :class="{ 'is-active': !filtros.gravedad }"
-              :aria-pressed="!filtros.gravedad ? 'true' : 'false'"
-              @click="filtros.gravedad = ''"
-            >
-              Todas
-            </button>
-            <button
-              type="button"
-              class="segmented-btn"
-              :class="{ 'is-active': filtros.gravedad === 'LEVE' }"
-              :aria-pressed="filtros.gravedad === 'LEVE' ? 'true' : 'false'"
-              @click="filtros.gravedad = 'LEVE'"
-            >
-              Leve
-            </button>
-            <button
-              type="button"
-              class="segmented-btn"
-              :class="{ 'is-active': filtros.gravedad === 'GRAVE' }"
-              :aria-pressed="filtros.gravedad === 'GRAVE' ? 'true' : 'false'"
-              @click="filtros.gravedad = 'GRAVE'"
-            >
-              Grave
-            </button>
-          </div>
-
-          <div class="segmented" role="group" aria-label="Tipo de reporte">
-            <button
-              type="button"
-              class="segmented-btn"
-              :class="{ 'is-active': !filtros.categoria }"
-              :aria-pressed="!filtros.categoria ? 'true' : 'false'"
-              @click="filtros.categoria = ''"
-            >
-              Todos
-            </button>
-            <button
-              type="button"
-              class="segmented-btn"
-              :class="{ 'is-active': filtros.categoria === 'CONDUCTUAL' }"
-              :aria-pressed="filtros.categoria === 'CONDUCTUAL' ? 'true' : 'false'"
-              @click="filtros.categoria = 'CONDUCTUAL'"
-            >
-              Conductual
-            </button>
-            <button
-              type="button"
-              class="segmented-btn"
-              :class="{ 'is-active': filtros.categoria === 'ACADEMICO' }"
-              :aria-pressed="filtros.categoria === 'ACADEMICO' ? 'true' : 'false'"
-              @click="filtros.categoria = 'ACADEMICO'"
-            >
-              Académico
-            </button>
-          </div>
-
-          <div v-if="esAdministrador" class="segmented" role="group" aria-label="Nivel educativo">
-            <button
-              type="button"
-              class="segmented-btn"
-              :class="{ 'is-active': !filtros.nivel }"
-              :aria-pressed="!filtros.nivel ? 'true' : 'false'"
-              @click="filtros.nivel = ''"
-            >
-              Todos
-            </button>
-            <button
-              type="button"
-              class="segmented-btn"
-              :class="{ 'is-active': filtros.nivel === 'ESCUELA' }"
-              :aria-pressed="filtros.nivel === 'ESCUELA' ? 'true' : 'false'"
-              @click="filtros.nivel = 'ESCUELA'"
-            >
-              Escuela
-            </button>
-            <button
-              type="button"
-              class="segmented-btn"
-              :class="{ 'is-active': filtros.nivel === 'LICEO' }"
-              :aria-pressed="filtros.nivel === 'LICEO' ? 'true' : 'false'"
-              @click="filtros.nivel = 'LICEO'"
-            >
-              Liceo
-            </button>
-          </div>
-
+        <div v-if="vista === 'listado'" class="ml-auto flex flex-wrap items-center gap-2">
           <button
-            v-if="hayFiltros"
             type="button"
-            class="btn btn-ghost btn-sm toolbar-clear"
-            @click="limpiarFiltros"
+            class="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-ctl border border-line-field bg-surface px-3.5 text-[15px] font-medium text-ink transition-colors hover:bg-surface-inset disabled:cursor-not-allowed disabled:opacity-50"
+            :class="focoAnillo"
+            :disabled="cargando"
+            @click="cargarReportes"
           >
-            Limpiar todo
+            <ArrowPathIcon
+              class="h-[18px] w-[18px]"
+              :class="{ 'animate-spin motion-reduce:animate-none': cargando }"
+              aria-hidden="true"
+            />
+            <span class="hidden sm:inline">{{ cargando ? 'Cargando…' : 'Actualizar' }}</span>
+            <span class="sr-only sm:hidden">
+              {{ cargando ? 'Cargando reportes' : 'Actualizar reportes' }}
+            </span>
           </button>
-        </div>
 
-        <div v-if="!cargando && totalReportes === 0" class="empty-state">
-          <span class="empty-icon-frame" aria-hidden="true">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-              <path d="M14 3v5h5M9 13h6M9 17h4" />
-            </svg>
-          </span>
-          <p class="empty-title">No hay reportes para mostrar</p>
-          <p class="empty-text">
-            {{ hayFiltros ? 'Prueba con otros filtros o limpia la búsqueda.' : 'Todavía no se registró ningún reporte.' }}
-          </p>
           <button
-            v-if="!hayFiltros"
             type="button"
-            class="btn btn-primary"
+            class="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-ctl bg-accent px-4 text-[15px] font-medium text-surface transition-colors hover:bg-accent-strong"
+            :class="focoAnillo"
             @click="irNuevo"
           >
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            Registrar el primer reporte
-          </button>
-          <button
-            v-else
-            type="button"
-            class="btn btn-secondary btn-sm"
-            @click="limpiarFiltros"
-          >
-            Limpiar filtros
+            <PlusIcon class="h-[18px] w-[18px]" aria-hidden="true" />
+            <span>Nuevo reporte</span>
           </button>
         </div>
+      </header>
 
-        <div v-else class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th scope="col" :class="claseEncabezado">Estudiante</th>
-                <th scope="col" :class="claseEncabezado">Fecha</th>
-                <th scope="col" :class="claseEncabezado">Reporte</th>
-                <th scope="col" :class="claseEncabezado">Detalle</th>
-                <th scope="col" :class="claseEncabezado"><span class="sr-only">Acciones</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              <template v-if="cargando">
-                <tr v-for="fila in 5" :key="`cargando-${fila}`">
-                  <td v-for="columna in 5" :key="`columna-${columna}`" :class="claseCelda">
-                    <span class="skeleton-line"></span>
+      <nav
+        class="mt-5 flex items-center gap-6 border-b border-line"
+        role="tablist"
+        aria-label="Tareas del módulo de reportes"
+        @keydown="alNavegarPestanas"
+      >
+        <button
+          id="tab-historial"
+          ref="tabHistorialRef"
+          type="button"
+          role="tab"
+          :aria-selected="vista === 'listado' ? 'true' : 'false'"
+          :tabindex="vista === 'listado' ? 0 : -1"
+          aria-controls="panel-historial"
+          class="inline-flex h-11 items-center gap-2 border-b-2 px-1 text-[14px] transition-colors"
+          :class="[
+            focoAnillo,
+            vista === 'listado'
+              ? 'border-accent font-semibold text-accent'
+              : 'border-transparent font-medium text-ink-muted hover:text-ink',
+          ]"
+          @click="volverListado"
+        >
+          <span>Historial de reportes</span>
+          <span
+            class="rounded-tag bg-surface-head px-1.5 py-0.5 font-data text-[12px] font-medium tabular-nums text-ink-soft"
+          >
+            {{ totalReportes }}
+          </span>
+        </button>
+
+        <button
+          id="tab-formulario"
+          ref="tabFormularioRef"
+          type="button"
+          role="tab"
+          :aria-selected="vista === 'formulario' ? 'true' : 'false'"
+          :tabindex="vista === 'formulario' ? 0 : -1"
+          aria-controls="panel-formulario"
+          class="inline-flex h-11 items-center gap-2 border-b-2 px-1 text-[14px] transition-colors"
+          :class="[
+            focoAnillo,
+            vista === 'formulario'
+              ? 'border-accent font-semibold text-accent'
+              : 'border-transparent font-medium text-ink-muted hover:text-ink',
+          ]"
+          @click="irNuevo"
+        >
+          <span>{{ idEdicion ? `Editar reporte N.º ${idEdicion}` : 'Registrar reporte' }}</span>
+        </button>
+      </nav>
+
+      <div
+        v-if="error"
+        role="alert"
+        class="mt-4 flex flex-wrap items-start justify-between gap-3 rounded-r-tag border-l-[3px] border-error bg-error-soft px-4 py-3 text-[14px] leading-5 text-error"
+      >
+        <p><span class="font-semibold">Error de operación.</span> {{ error }}</p>
+        <button
+          type="button"
+          class="shrink-0 text-[13px] font-semibold underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-error"
+          @click="cargarReportes"
+        >
+          Reintentar
+        </button>
+      </div>
+
+      <div
+        v-if="exito && vista === 'listado' && !verId"
+        role="status"
+        class="fixed right-6 top-20 z-50 flex max-w-[min(26rem,calc(100vw-2rem))] items-start gap-3 rounded-ctl border border-line border-l-[3px] border-l-ok bg-surface px-4 py-3 text-[14px] text-ink shadow-[0_8px_24px_rgba(27,42,47,0.18)]"
+        @mouseenter="pausarToast"
+        @mouseleave="reanudarToast"
+        @focusin="pausarToast"
+        @focusout="reanudarToast"
+      >
+        <p class="min-w-0 flex-1 font-medium leading-5 text-ink">{{ exito }}</p>
+        <button
+          type="button"
+          class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-tag text-ink-muted transition-colors hover:bg-surface-inset hover:text-ink"
+          :class="focoAnillo"
+          aria-label="Cerrar notificación"
+          @click="cerrarExito"
+        >
+          <XMarkIcon class="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <section
+        v-if="vista === 'listado'"
+        id="panel-historial"
+        role="tabpanel"
+        aria-labelledby="tab-historial"
+        class="mt-5 rounded-ctl border border-line bg-surface"
+      >
+        <div class="p-4 md:p-5">
+          <div
+            class="grid grid-cols-1 gap-3 sm:grid-cols-2"
+            :class="
+              esAdministrador
+                ? 'xl:grid-cols-[minmax(260px,1.4fr)_180px_180px_170px]'
+                : 'xl:grid-cols-[minmax(280px,1.5fr)_200px_200px]'
+            "
+          >
+            <div class="relative min-w-0">
+              <label
+                for="filtro-estudiante"
+                class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+              >
+                Estudiante
+              </label>
+              <div class="relative">
+                <MagnifyingGlassIcon
+                  class="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  id="filtro-estudiante"
+                  ref="busquedaEstudianteRef"
+                  v-model="terminoEstudiante"
+                  type="search"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="Cédula, nombre o apellido"
+                  class="pl-9 pr-10 [&::-webkit-search-cancel-button]:appearance-none"
+                  :class="claseCampo"
+                />
+                <button
+                  v-if="terminoEstudiante || estudianteSeleccionado"
+                  type="button"
+                  class="absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-tag text-ink-muted transition-colors hover:bg-surface-inset hover:text-ink"
+                  :class="focoAnillo"
+                  aria-label="Limpiar búsqueda de estudiante"
+                  @click="limpiarEstudianteFiltro"
+                >
+                  <XMarkIcon class="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+
+                <ul
+                  v-if="resultadosEstudiante.length"
+                  class="absolute left-0 top-[calc(100%+4px)] z-40 max-h-64 w-full min-w-[240px] overflow-y-auto rounded-ctl border border-line bg-surface p-1 shadow-[0_8px_24px_rgba(27,42,47,0.18)]"
+                >
+                  <li v-for="est in resultadosEstudiante" :key="est.id">
+                    <button
+                      type="button"
+                      class="flex w-full flex-col items-start gap-0.5 rounded-tag px-2.5 py-2 text-left transition-colors hover:bg-accent-soft"
+                      :class="focoAnillo"
+                      @click="seleccionarEstudianteFiltro(est)"
+                    >
+                      <span class="text-[14px] font-medium text-ink">{{ nomEst(est) }}</span>
+                      <span class="font-data text-[12px] tabular-nums text-ink-muted">
+                        V-{{ est.cedula }} · {{ etiquetaNivel(est.nivel) }}
+                      </span>
+                    </button>
+                  </li>
+                </ul>
+              </div>
+              <p v-if="errorBusquedaEstudiante" role="alert" class="mt-1 text-[12px] font-medium text-error">
+                {{ errorBusquedaEstudiante }}
+              </p>
+              <p v-else-if="buscandoEstudiante" role="status" class="mt-1 text-[12px] text-ink-muted">
+                Buscando estudiante…
+              </p>
+              <p v-else-if="estudianteSeleccionado" role="status" class="mt-1 text-[12px] font-medium text-ok">
+                Filtrando por {{ nomEst(estudianteSeleccionado) }}
+              </p>
+            </div>
+
+            <div class="min-w-0">
+              <label
+                for="filtro-categoria"
+                class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+              >
+                Tipo de reporte
+              </label>
+              <div class="relative">
+                <select
+                  id="filtro-categoria"
+                  v-model="filtros.categoria"
+                  class="appearance-none pl-3 pr-9"
+                  :class="claseCampo"
+                >
+                  <option value="">Todos los tipos</option>
+                  <option value="CONDUCTUAL">Conductual</option>
+                  <option value="ACADEMICO">Académico</option>
+                </select>
+                <ChevronDownIcon
+                  class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
+
+            <div class="min-w-0">
+              <label
+                for="filtro-gravedad"
+                class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+              >
+                Gravedad
+              </label>
+              <div class="relative">
+                <select
+                  id="filtro-gravedad"
+                  v-model="filtros.gravedad"
+                  class="appearance-none pl-3 pr-9"
+                  :class="claseCampo"
+                >
+                  <option value="">Todas las gravedades</option>
+                  <option value="LEVE">Leve</option>
+                  <option value="GRAVE">Grave</option>
+                </select>
+                <ChevronDownIcon
+                  class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
+
+            <div v-if="esAdministrador" class="min-w-0">
+              <label
+                for="filtro-nivel"
+                class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+              >
+                Nivel
+              </label>
+              <div class="relative">
+                <select
+                  id="filtro-nivel"
+                  v-model="filtros.nivel"
+                  class="appearance-none pl-3 pr-9"
+                  :class="claseCampo"
+                >
+                  <option value="">Todos los niveles</option>
+                  <option value="ESCUELA">Escuela</option>
+                  <option value="LICEO">Liceo</option>
+                </select>
+                <ChevronDownIcon
+                  class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div
+            class="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line-soft pt-3"
+          >
+            <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-ink-muted">
+              <span>
+                Total coincidente:
+                <span class="font-data font-semibold tabular-nums text-ink">{{ totalReportes }}</span>
+              </span>
+              <span class="text-line" aria-hidden="true">·</span>
+              <span>
+                Graves en página:
+                <span class="font-data font-semibold tabular-nums text-ink">{{ gravesEnPagina }}</span>
+              </span>
+              <span class="text-line" aria-hidden="true">·</span>
+              <span>
+                Con adjunto en página:
+                <span class="font-data font-semibold tabular-nums text-ink">{{ conAdjuntoEnPagina }}</span>
+              </span>
+            </p>
+
+            <button
+              v-if="hayFiltros"
+              type="button"
+              class="inline-flex h-10 items-center rounded-tag px-2.5 text-[12px] font-semibold text-accent underline-offset-2 transition-colors hover:bg-accent-soft hover:underline"
+              :class="focoAnillo"
+              @click="limpiarFiltros"
+            >
+              Limpiar filtros
+            </button>
+          </div>
+        </div>
+
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 border-y border-line-soft bg-surface-inset px-4 py-2 md:px-5"
+        >
+          <p class="text-[13px] text-ink-muted" role="status" aria-live="polite">
+            <span v-if="cargando && reportes.length" class="font-medium text-ink">
+              Actualizando…
+            </span>
+            <span v-else-if="cargando" class="font-medium text-ink">Cargando reportes…</span>
+            <span v-else-if="totalReportes">
+              Mostrando
+              <span class="font-data tabular-nums text-ink-soft">{{ desde }}–{{ hasta }}</span>
+              de
+              <span class="font-data tabular-nums text-ink-soft">{{ totalReportes }}</span>
+              {{ totalReportes === 1 ? 'reporte' : 'reportes' }}
+            </span>
+            <span v-else>Sin registros</span>
+          </p>
+
+          <label class="flex items-center gap-2 text-[12px] text-ink-muted">
+            Filas por página
+            <span class="relative inline-flex">
+              <select
+                v-model.number="reportesPorPagina"
+                class="h-10 appearance-none rounded-tag border border-line-field bg-surface pl-2.5 pr-8 font-data text-[13px] tabular-nums text-ink transition-colors focus:border-accent-focus focus:outline-none focus:ring-2 focus:ring-accent-focus"
+              >
+                <option :value="10">10</option>
+                <option :value="25">25</option>
+                <option :value="50">50</option>
+                <option :value="100">100</option>
+              </select>
+              <ChevronDownIcon
+                class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                aria-hidden="true"
+              />
+            </span>
+          </label>
+        </div>
+
+        <div v-if="!cargando && totalReportes === 0" class="px-4 py-14">
+          <div class="mx-auto max-w-[480px] text-center">
+            <p class="text-[15px] font-semibold text-ink">
+              {{ hayFiltros ? 'No hay reportes para estos filtros' : 'Aún no hay reportes registrados' }}
+            </p>
+            <p class="mt-1 text-[13px] leading-5 text-ink-muted">
+              {{
+                hayFiltros
+                  ? 'Prueba cambiar el tipo, la gravedad o limpiar la búsqueda de estudiante.'
+                  : 'Los reportes conductuales y académicos aparecerán aquí cuando se registren.'
+              }}
+            </p>
+            <button
+              v-if="hayFiltros"
+              type="button"
+              class="mt-4 inline-flex h-10 items-center rounded-ctl border border-line-field bg-surface px-4 text-[14px] font-medium text-ink transition-colors hover:bg-surface-inset"
+              :class="focoAnillo"
+              @click="limpiarFiltros"
+            >
+              Limpiar filtros
+            </button>
+            <button
+              v-else
+              type="button"
+              class="mt-4 inline-flex h-10 items-center gap-2 rounded-ctl bg-accent px-4 text-[14px] font-medium text-surface transition-colors hover:bg-accent-strong"
+              :class="focoAnillo"
+              @click="irNuevo"
+            >
+              <PlusIcon class="h-[18px] w-[18px]" aria-hidden="true" />
+              <span>Registrar el primer reporte</span>
+            </button>
+          </div>
+        </div>
+
+        <template v-else>
+          <p class="border-b border-line-soft px-4 py-1.5 text-[11px] text-ink-muted md:px-5 xl:hidden">
+            Desliza horizontalmente para ver todas las columnas.
+          </p>
+
+          <div
+            id="rep-tabla"
+            class="overflow-x-auto"
+            :aria-busy="cargando"
+          >
+            <table class="w-full min-w-[920px] table-fixed border-collapse text-left">
+              <caption class="sr-only">
+                Historial de reportes ordenados del más reciente al más antiguo. Columnas: número,
+                fecha y hora, estudiante, clasificación, incidencia y docente, y acciones.
+              </caption>
+              <colgroup>
+                <col class="w-[74px]" />
+                <col class="w-[155px]" />
+                <col class="w-[235px]" />
+                <col class="w-[170px]" />
+                <col />
+                <col class="w-[136px]" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th
+                    scope="col"
+                    class="border-b border-line bg-surface-head px-3 py-2.5 text-right text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+                  >
+                    N.º
+                  </th>
+                  <th
+                    scope="col"
+                    class="border-b border-line bg-surface-head px-3 py-2.5 text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+                  >
+                    Fecha y hora
+                  </th>
+                  <th
+                    scope="col"
+                    class="border-b border-line bg-surface-head px-3 py-2.5 text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+                  >
+                    Estudiante
+                  </th>
+                  <th
+                    scope="col"
+                    class="border-b border-line bg-surface-head px-3 py-2.5 text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+                  >
+                    Clasificación
+                  </th>
+                  <th
+                    scope="col"
+                    class="border-b border-line bg-surface-head px-3 py-2.5 text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+                  >
+                    Incidencia y docente
+                  </th>
+                  <th
+                    scope="col"
+                    class="border-b border-line bg-surface-head px-3 py-2.5 text-right text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+                  >
+                    <span class="sr-only">Acciones</span>
+                  </th>
+                </tr>
+              </thead>
+
+              <tbody v-if="cargandoInicial" aria-hidden="true">
+                <tr v-for="fila in 6" :key="`cargando-${fila}`" class="border-b border-line-soft">
+                  <td v-for="col in 6" :key="`col-${col}`" class="px-3 py-[15px]">
+                    <div
+                      class="h-3 animate-pulse rounded-tag bg-line-soft motion-reduce:animate-none"
+                      :class="[anchosEsqueleto[col - 1], col === 1 || col === 6 ? 'ml-auto' : '']"
+                    ></div>
                   </td>
                 </tr>
-              </template>
-              <template v-else>
+              </tbody>
+
+              <tbody v-else class="[&>tr:last-child>td]:border-b-0">
                 <tr
-                  v-for="reporte in reportesPaginados"
+                  v-for="reporte in reportes"
                   :key="reporte.id"
-                  class="data-row"
+                  class="transition-colors hover:bg-surface-inset"
                 >
                   <td
-                    :class="[
-                      claseCelda,
-                      reporte.gravedad === 'GRAVE' ? 'cell-grave' : '',
-                    ]"
+                    class="border-b border-line-soft px-3 py-3 text-right align-top font-data text-[13px] tabular-nums text-ink-muted"
+                    :class="reporte.gravedad === 'GRAVE' ? 'border-l-[3px] border-l-warn' : ''"
                   >
-                    <div class="student-cell">
-                      <span class="avatar" aria-hidden="true">
-                        {{ iniciales(reporte.estudiante) }}
-                      </span>
-                      <span class="student-body">
-                        <span
-                          class="cell-strong student-name"
-                          :title="reporte.estudiante || undefined"
-                        >
-                          {{ reporte.estudiante || '—' }}
-                        </span>
-                        <span v-if="reporte.cedula || reporte.nivel" class="cell-meta">
-                          {{
-                            [
-                              reporte.cedula ? `V-${reporte.cedula}` : '',
-                              reporte.nivel ? etiquetaNivel(reporte.nivel) : '',
-                            ].filter(Boolean).join(' · ')
-                          }}
-                        </span>
-                      </span>
-                    </div>
+                    {{ reporte.id }}
                   </td>
-                  <td :class="claseCelda">
-                    <span class="cell-strong block">{{ formatearFecha(reporte.fecha) }}</span>
-                    <span v-if="reporte.hora" class="cell-meta block">{{ reporte.hora }}</span>
+
+                  <td class="whitespace-nowrap border-b border-line-soft px-3 py-3 align-top">
+                    <span class="block font-data text-[13px] tabular-nums text-ink">
+                      {{ formatearFecha(reporte.fecha) }}
+                    </span>
+                    <span v-if="reporte.hora" class="mt-0.5 block font-data text-[12px] tabular-nums text-ink-muted">
+                      {{ reporte.hora }}
+                    </span>
                   </td>
-                  <td :class="claseCelda">
-                    <div class="pill-stack">
+
+                  <td class="overflow-hidden border-b border-line-soft px-3 py-3 align-top">
+                    <span
+                      class="block truncate text-[14px] font-medium leading-5 text-ink"
+                      :title="reporte.estudiante || undefined"
+                    >
+                      {{ reporte.estudiante || '—' }}
+                    </span>
+                    <span
+                      v-if="reporte.cedula || reporte.nivel"
+                      class="mt-0.5 block truncate text-[12px] text-ink-muted"
+                    >
+                      <span v-if="reporte.cedula" class="font-data tabular-nums">
+                        V-{{ reporte.cedula }}
+                      </span>
+                      <template v-if="reporte.cedula && reporte.nivel"> · </template>
+                      <span v-if="reporte.nivel">{{ etiquetaNivel(reporte.nivel) }}</span>
+                    </span>
+                  </td>
+
+                  <td class="border-b border-line-soft px-3 py-3 align-top">
+                    <div class="flex flex-wrap items-center gap-1.5">
                       <span
-                        :class="claseTipo(reporte.categoria)"
-                        :title="`Tipo de reporte: ${etiquetaCategoria(reporte.categoria)}`"
+                        class="inline-flex rounded-tag px-2 py-0.5 text-[12px] font-semibold text-shell"
+                        :class="
+                          reporte.categoria === 'ACADEMICO'
+                            ? 'bg-tag-entrada'
+                            : 'bg-tag-salida'
+                        "
                       >
                         {{ etiquetaCategoria(reporte.categoria) }}
                       </span>
                       <span
-                        :class="claseGravedad(reporte.gravedad)"
-                        :title="`Gravedad: ${etiquetaGravedad(reporte.gravedad)}`"
+                        class="inline-flex rounded-tag px-2 py-0.5 text-[12px] font-semibold"
+                        :class="
+                          reporte.gravedad === 'GRAVE'
+                            ? 'bg-warn-soft text-warn'
+                            : 'border border-line bg-surface-inset text-ink-soft'
+                        "
                       >
                         {{ etiquetaGravedad(reporte.gravedad) }}
                       </span>
                     </div>
                   </td>
-                  <td :class="[claseCelda, 'cell-detail']">
-                    <p class="detail-text" :title="reporte.incidencia || undefined">
+
+                  <td class="border-b border-line-soft px-3 py-3 align-top">
+                    <p
+                      class="line-clamp-2 text-[14px] leading-5 text-ink"
+                      :title="reporte.incidencia || undefined"
+                    >
                       {{ reporte.incidencia || 'Sin descripción registrada.' }}
                     </p>
-                    <p class="detail-meta">
-                      {{ reporte.docente || 'Docente no registrado' }}
+                    <p class="mt-1 truncate text-[12px] text-ink-muted">
+                      <span>{{ reporte.docente || 'Docente no asignado' }}</span>
                       <template v-if="reporte.asignatura"> · {{ reporte.asignatura }}</template>
+                      <template v-if="reporte.archivoNombre">
+                        · <span class="font-data text-ink-soft">Adjunto</span>
+                      </template>
                     </p>
                   </td>
-                  <td :class="claseCelda">
-                    <div class="row-actions">
+
+                  <td class="whitespace-nowrap border-b border-line-soft px-3 py-3 text-right align-top">
+                    <div class="inline-flex items-center justify-end gap-2">
                       <button
-                        class="btn btn-outline btn-sm"
                         type="button"
+                        class="inline-flex h-8 items-center rounded-tag px-2 text-[13px] font-medium text-accent transition-colors hover:bg-accent-soft"
+                        :class="focoAnillo"
                         @click="abrirFicha(reporte.id)"
                       >
                         Ver
                       </button>
                       <button
-                        class="btn btn-quiet btn-sm"
                         type="button"
+                        class="inline-flex h-8 items-center rounded-tag px-2 text-[13px] font-medium text-ink-soft transition-colors hover:bg-surface-inset hover:text-ink"
+                        :class="focoAnillo"
                         @click="irEditar(reporte.id)"
                       >
                         Editar
@@ -933,69 +1190,103 @@ async function eliminarReporteConfirmado() {
                     </div>
                   </td>
                 </tr>
-              </template>
-            </tbody>
-          </table>
-        </div>
+              </tbody>
+            </table>
+          </div>
 
-        <footer v-if="!cargando && totalReportes > 0" class="table-foot">
-          <p class="table-count">
-            Mostrando {{ reportes.length ? (paginaActual - 1) * reportesPorPagina + 1 : 0 }}–{{ Math.min(paginaActual * reportesPorPagina, totalReportes) }} de {{ totalReportes }} {{ totalReportes === 1 ? 'reporte' : 'reportes' }}
-          </p>
-          <nav class="pager" aria-label="Paginación de reportes">
-            <button
-              type="button"
-              class="pager-btn"
-              :disabled="paginaActual === 1 || cargando"
-              @click="irPagina(paginaActual - 1)"
-            >
-              Anterior
-            </button>
-            <span class="pager-status">Página {{ paginaActual }} de {{ totalPaginas }}</span>
-            <button
-              type="button"
-              class="pager-btn"
-              :disabled="paginaActual === totalPaginas || cargando"
-              @click="irPagina(paginaActual + 1)"
-            >
-              Siguiente
-            </button>
-          </nav>
-        </footer>
+          <footer
+            class="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft px-4 py-3 md:px-5"
+          >
+            <p class="font-data text-[12px] tabular-nums text-ink-muted">
+              Página {{ paginaActual }} de {{ totalPaginas }}
+            </p>
+
+            <nav class="flex items-center gap-1" aria-label="Paginación de reportes">
+              <button
+                type="button"
+                class="inline-flex h-10 w-10 items-center justify-center rounded-tag border border-line-field bg-surface text-ink transition-colors hover:bg-surface-inset disabled:cursor-not-allowed disabled:opacity-40"
+                :class="focoAnillo"
+                :disabled="paginaActual === 1 || cargando"
+                aria-label="Página anterior"
+                @click="irPagina(paginaActual - 1)"
+              >
+                <ChevronLeftIcon class="h-4 w-4" aria-hidden="true" />
+              </button>
+
+              <template
+                v-for="(p, i) in paginas"
+                :key="typeof p === 'number' ? `p-${p}` : `gap-${i}`"
+              >
+                <span
+                  v-if="p === '…'"
+                  class="hidden h-10 w-6 items-center justify-center text-[12px] text-ink-muted sm:inline-flex"
+                  aria-hidden="true"
+                >
+                  …
+                </span>
+                <button
+                  v-else
+                  type="button"
+                  class="hidden h-10 min-w-10 items-center justify-center rounded-tag border px-2 font-data text-[12px] tabular-nums transition-colors sm:inline-flex"
+                  :class="[
+                    focoAnillo,
+                    p === paginaActual
+                      ? 'border-shell bg-shell font-semibold text-surface'
+                      : 'border-line-field bg-surface text-ink hover:bg-surface-inset',
+                  ]"
+                  :aria-label="`Ir a la página ${p}`"
+                  :aria-current="p === paginaActual ? 'page' : undefined"
+                  @click="irPagina(p)"
+                >
+                  {{ p }}
+                </button>
+              </template>
+
+              <button
+                type="button"
+                class="inline-flex h-10 w-10 items-center justify-center rounded-tag border border-line-field bg-surface text-ink transition-colors hover:bg-surface-inset disabled:cursor-not-allowed disabled:opacity-40"
+                :class="focoAnillo"
+                :disabled="paginaActual === totalPaginas || cargando"
+                aria-label="Página siguiente"
+                @click="irPagina(paginaActual + 1)"
+              >
+                <ChevronRightIcon class="h-4 w-4" aria-hidden="true" />
+              </button>
+            </nav>
+          </footer>
+        </template>
+      </section>
+
+      <section
+        v-else
+        id="panel-formulario"
+        role="tabpanel"
+        aria-labelledby="tab-formulario"
+        class="mt-5"
+      >
+        <p
+          v-if="cargandoEdicion"
+          role="status"
+          class="mb-4 rounded-r-tag border-l-[3px] border-accent bg-accent-soft px-4 py-3 text-[14px] text-accent"
+        >
+          Cargando datos del reporte…
+        </p>
+
+        <ReporteIncidente
+          ref="formularioRef"
+          :key="idEdicion || 'nuevo'"
+          :guardando="guardando"
+          :reporte="reporteEdicion"
+          :error-carga="errorEdicion"
+          @cancel="volverListado"
+          @submit="guardarReporte"
+        />
       </section>
     </div>
 
-    <section v-else class="view-stack form-view">
-      <header class="page-head">
-        <div>
-          <p class="eyebrow">Reportes</p>
-          <h1 class="page-title">
-            {{ idEdicion ? `Editar reporte #${idEdicion}` : 'Nuevo reporte' }}
-          </h1>
-        </div>
-        <button type="button" class="btn btn-secondary btn-sm" @click="volverListado">
-          ← Volver al historial
-        </button>
-      </header>
-
-      <p v-if="cargandoEdicion" class="notice">
-        Cargando reporte…
-      </p>
-
-      <ReporteIncidente
-        ref="formularioRef"
-        :key="idEdicion || 'nuevo'"
-        :guardando="guardando"
-        :reporte="reporteEdicion"
-        :error-carga="errorEdicion"
-        @cancel="volverListado"
-        @submit="guardarReporte"
-      />
-    </section>
-
     <div
       v-if="verId && !reporteFicha && vista === 'listado'"
-      class="modal-backdrop"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4"
       @click.self="cerrarFicha"
     >
       <section
@@ -1004,22 +1295,34 @@ async function eliminarReporteConfirmado() {
         aria-modal="true"
         aria-label="Ficha del reporte"
         tabindex="-1"
-        class="modal-card focus:outline-none"
+        class="w-full max-w-[440px] rounded-modal border border-line bg-surface p-5 text-ink shadow-[0_8px_24px_rgba(27,42,47,0.18)] focus:outline-none"
         @keydown.esc="cerrarFicha"
       >
         <template v-if="cargandoFicha">
-          <p class="m-0 text-sm font-semibold text-[#414752]">Cargando ficha del reporte…</p>
-          <div class="skeleton-line mt-3 w-full"></div>
-          <div class="skeleton-line mt-2 w-2/3"></div>
+          <p class="text-[14px] font-semibold text-ink">Cargando ficha del reporte…</p>
+          <div class="mt-3 h-3 w-full animate-pulse rounded-tag bg-line-soft motion-reduce:animate-none"></div>
+          <div class="mt-2 h-3 w-2/3 animate-pulse rounded-tag bg-line-soft motion-reduce:animate-none"></div>
         </template>
         <template v-else>
-          <h2 class="modal-title">No se pudo cargar la ficha</h2>
-          <p v-if="errorFicha" role="alert" class="modal-text">{{ errorFicha }}</p>
-          <div class="modal-actions">
-            <button type="button" class="btn btn-secondary" @click="cerrarFicha">
+          <h2 class="text-[16px] font-semibold text-ink">No se pudo cargar la ficha</h2>
+          <p v-if="errorFicha" role="alert" class="mt-2 text-[14px] leading-5 text-ink-soft">
+            {{ errorFicha }}
+          </p>
+          <div class="mt-5 flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              class="inline-flex h-10 items-center rounded-ctl border border-line-field bg-surface px-4 text-[14px] font-medium text-ink transition-colors hover:bg-surface-inset"
+              :class="focoAnillo"
+              @click="cerrarFicha"
+            >
               Cerrar
             </button>
-            <button type="button" class="btn btn-primary" @click="cargarFicha(verId)">
+            <button
+              type="button"
+              class="inline-flex h-10 items-center rounded-ctl bg-accent px-4 text-[14px] font-medium text-surface transition-colors hover:bg-accent-strong"
+              :class="focoAnillo"
+              @click="cargarFicha(verId)"
+            >
               Reintentar
             </button>
           </div>
@@ -1043,7 +1346,7 @@ async function eliminarReporteConfirmado() {
 
     <div
       v-if="idEliminando"
-      class="modal-backdrop modal-backdrop--top"
+      class="fixed inset-0 z-[60] flex items-center justify-center bg-ink/50 p-4"
       @click.self="idEliminando = null"
       @keydown.esc="idEliminando = null"
     >
@@ -1053,1303 +1356,60 @@ async function eliminarReporteConfirmado() {
         aria-modal="true"
         aria-labelledby="eliminar-reporte-titulo"
         tabindex="-1"
-        class="modal-card focus:outline-none"
+        class="w-full max-w-[440px] rounded-modal border border-line bg-surface p-5 text-ink shadow-[0_8px_24px_rgba(27,42,47,0.18)] focus:outline-none"
         @keydown.esc="idEliminando = null"
       >
-        <h2 id="eliminar-reporte-titulo" class="modal-title">
-          Eliminar reporte #{{ idEliminando }}
+        <h2 id="eliminar-reporte-titulo" class="text-[16px] font-semibold text-ink">
+          Eliminar reporte <span class="font-data tabular-nums">N.º {{ idEliminando }}</span>
         </h2>
-        <p class="modal-text">
+        <p class="mt-2 text-[14px] leading-5 text-ink-soft">
           El reporte se dará de baja y dejará de aparecer en el historial. Esta acción no se puede deshacer desde la interfaz.
         </p>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" @click="idEliminando = null">
+        <div class="mt-5 flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            class="inline-flex h-10 items-center rounded-ctl border border-line-field bg-surface px-4 text-[14px] font-medium text-ink transition-colors hover:bg-surface-inset"
+            :class="focoAnillo"
+            @click="idEliminando = null"
+          >
             Cancelar
           </button>
-          <button type="button" class="btn btn-danger" @click="eliminarReporteConfirmado">
+          <button
+            type="button"
+            class="inline-flex h-10 items-center rounded-ctl bg-error px-4 text-[14px] font-medium text-surface transition-opacity hover:opacity-90"
+            :class="focoAnillo"
+            @click="eliminarReporteConfirmado"
+          >
             Eliminar
           </button>
         </div>
       </section>
     </div>
-  </main>
+  </div>
 </template>
 
 <style scoped>
-/* ───────────── Tokens ───────────── */
-.reportes-view {
-  --line: rgba(15, 23, 42, 0.08);
-  --line-strong: rgba(15, 23, 42, 0.14);
-  --line-soft: rgba(15, 23, 42, 0.05);
-  --surface: #fff;
-  --surface-muted: #f8fafc;
-  --ink: #16202b;
-  --ink-soft: #64748b;
-  --ink-faint: #8b95a3;
-  --brand: #304bbc;
-  --brand-strong: #253d9f;
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --radius-panel: 20px;
-  --radius-inner: 12px;
-  --radius-control: 10px;
-  --radius-sm: 8px;
-  --radius-badge: 6px;
-  --shadow-panel:
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 10px 24px -20px rgba(15, 23, 42, 0.22);
-  --shadow-clay:
-    0 14px 28px -8px rgba(30, 41, 59, 0.1),
-    0 4px 10px -2px rgba(48, 75, 188, 0.06),
-    inset 0 2px 3px rgba(255, 255, 255, 0.95),
-    inset 0 -3px 6px rgba(148, 163, 184, 0.14);
-  color: var(--ink);
-  /* Compensación superior para la barra institucional (h-16) antes del eyebrow. */
-  padding-top: 88px;
-}
-
-.view-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.form-view {
-  margin-inline: auto;
-  width: 100%;
-  max-width: 1000px;
-}
-
-/* ───────────── Encabezado ───────────── */
-.page-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.page-head-text {
-  min-width: 0;
-}
-
-.eyebrow {
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-}
-
-.page-title {
-  margin: 2px 0 0;
-  color: var(--ink);
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.024em;
-}
-
-.page-meta {
-  margin: 4px 0 0;
-  color: var(--ink-soft);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-/* ───────────── Franja de métricas ───────────── */
-.kpi-strip {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: var(--radius-panel);
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(14px);
-  box-shadow: var(--shadow-clay);
-}
-
-.kpi {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 1px;
-  padding: 12px 16px;
-  border-left: 1px solid var(--line);
-}
-
-.kpi:nth-child(odd) {
-  border-left: 0;
-}
-
-.kpi:nth-child(n + 3) {
-  border-top: 1px solid var(--line);
-}
-
-.kpi-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink-soft);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.075em;
-  text-transform: uppercase;
-}
-
-.kpi-value {
-  color: #182832;
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.025em;
-  font-variant-numeric: tabular-nums;
-}
-
-.kpi-hint {
-  overflow: hidden;
-  color: var(--ink-faint);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.kpi-composition {
-  display: grid;
-  grid-column: 1 / -1;
-  gap: 6px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--line);
-}
-
-.kpi-dot {
-  width: 7px;
-  height: 7px;
-  flex-shrink: 0;
-  border-radius: 999px;
-}
-
-.kpi-dot--brand {
-  background: #304bbc;
-}
-
-.kpi-dot--warn {
-  background: #d97706;
-}
-
-.kpi-dot--success {
-  background: #059669;
-}
-
-.kpi-dot--neutral {
-  background: #c3cad4;
-}
-
-.composition-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 2px 12px;
-}
-
-.composition-counts {
-  color: var(--ink-soft);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.composition-bar {
-  display: flex;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: rgba(15, 23, 42, 0.06);
-}
-
-.composition-segment {
-  height: 100%;
-  transition: width 260ms var(--ease-out);
-}
-
-.composition-segment--conductual {
-  background: #7c8fd8;
-}
-
-.composition-segment--academico {
-  background: #7cba94;
-}
-
-.composition-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  color: var(--ink-soft);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.composition-legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.composition-legend strong {
-  color: var(--ink);
-  font-weight: 700;
-}
-
-.dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-}
-
-.dot-conductual {
-  background: #7c8fd8;
-}
-
-.dot-academico {
-  background: #7cba94;
-}
-
-/* ───────────── Superficies ───────────── */
-.panel {
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: var(--radius-panel);
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(14px);
-  box-shadow: var(--shadow-clay);
-}
-
-.table-panel {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-/* ───────────── Botones ───────────── */
-.btn {
-  display: inline-flex;
-  min-height: 38px;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0 14px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    transform 150ms var(--ease-out),
-    background-color 160ms ease,
-    border-color 160ms ease,
-    color 160ms ease,
-    box-shadow 160ms var(--ease-out);
-}
-
-.btn:active {
-  transform: scale(0.97);
-}
-
-.btn:focus-visible {
-  outline: 2px solid #3454c5;
-  outline-offset: 2px;
-}
-
-.btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.btn-sm {
-  min-height: 30px;
-  padding: 0 9px;
-  border-radius: var(--radius-sm);
-  font-size: 11.5px;
-}
-
-.btn-primary {
-  border-color: rgba(255, 255, 255, 0.18);
-  background: linear-gradient(180deg, #3a57cf 0%, var(--brand) 100%);
-  color: #fff;
-  box-shadow:
-    0 10px 20px -6px rgba(48, 75, 188, 0.45),
-    0 4px 8px -2px rgba(48, 75, 188, 0.22),
-    inset 0 2px 2px rgba(255, 255, 255, 0.32),
-    inset 0 -3px 6px rgba(15, 23, 42, 0.22);
-}
-
-.btn-secondary {
-  border-color: var(--line);
-  background: #fff;
-  color: #334155;
-}
-
-.btn-outline {
-  border-color: rgba(48, 75, 188, 0.26);
-  background: #fff;
-  color: var(--brand);
-}
-
-.btn-quiet,
-.btn-ghost {
-  border-color: transparent;
-  background: transparent;
-  color: #475569;
-  font-weight: 600;
-}
-
-.btn-danger {
-  border-color: #b23b32;
-  background: #b23b32;
-  color: #fff;
-  box-shadow: 0 1px 2px rgba(178, 59, 50, 0.28);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .btn-primary:hover {
-    border-color: var(--brand-strong);
-    background: var(--brand-strong);
-  }
-
-  .btn-secondary:hover {
-    border-color: var(--line-strong);
-    background: #f6f8fb;
-  }
-
-  .btn-outline:hover {
-    border-color: rgba(48, 75, 188, 0.42);
-    background: #eef1fa;
-  }
-
-  .btn-quiet:hover,
-  .btn-ghost:hover {
-    background: rgba(15, 23, 42, 0.04);
-    color: #1f2937;
-  }
-
-  .btn-danger:hover {
-    border-color: #8a1c14;
-    background: #8a1c14;
-  }
-}
-
-/* ───────────── Barra de filtros ───────────── */
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 8px 10px;
-  padding: 11px 18px 12px;
-  border-top: 1px solid var(--line-soft);
-  border-bottom: 1px solid var(--line-soft);
-  background: #fcfdff;
-}
-
-.field {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
-  color: #414b57;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.field-student {
-  position: relative;
-  flex: 1 1 260px;
-  min-width: 190px;
-}
-
-.toolbar-clear {
-  align-self: flex-end;
-  margin-left: auto;
-}
-
-.search-shell {
-  position: relative;
-}
-
-.search-icon {
-  position: absolute;
-  top: 50%;
-  left: 11px;
-  color: var(--ink-faint);
-  pointer-events: none;
-  transform: translateY(-50%);
-}
-
-.control {
-  width: 100%;
-  min-height: 36px;
-  padding: 7px 11px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-control);
-  background: #fff;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 400;
-  transition:
-    border-color 150ms ease,
-    box-shadow 150ms ease;
-}
-
-.control:focus {
-  outline: none;
-  border-color: #3454c5;
-  box-shadow: 0 0 0 3px rgba(52, 84, 197, 0.14);
-}
-
-.control--search {
-  padding-right: 58px;
-  padding-left: 33px;
-}
-
-.field-clear {
-  position: absolute;
-  top: 50%;
-  right: 7px;
-  padding: 3px 5px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--ink-soft);
-  font-size: 10.5px;
-  font-weight: 700;
-  cursor: pointer;
-  transform: translateY(-50%);
-  transition:
-    color 150ms ease,
-    transform 150ms var(--ease-out);
-}
-
-.field-clear:active {
-  transform: translateY(-50%) scale(0.94);
-}
-
-.field-clear:focus-visible {
-  outline: 2px solid #3454c5;
-  outline-offset: 1px;
-}
-
-.field-note {
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: 10.5px;
-  font-weight: 400;
-}
-
-.field-note-error {
-  color: #8a1c14;
-  font-weight: 600;
-}
-
-.field-note-ok {
-  color: #285d3b;
-  font-weight: 600;
-}
-
-.suggestions {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  z-index: 40;
-  width: 100%;
-  min-width: 220px;
-  max-height: 16rem;
-  margin: 0;
-  padding: 4px;
-  overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: #fff;
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.06),
-    0 18px 40px -20px rgba(15, 23, 42, 0.32);
-  list-style: none;
-  transform-origin: top left;
-  animation: pop-in 160ms var(--ease-out) both;
-}
-
-.suggestion-item {
-  display: flex;
-  width: 100%;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  padding: 7px 9px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color 150ms ease,
-    transform 120ms var(--ease-out);
-}
-
-.suggestion-item:active {
-  transform: scale(0.99);
-}
-
-.suggestion-title {
-  color: #1b2a2f;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.suggestion-meta {
-  color: #59606c;
-  font-size: 11px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .suggestion-item:hover {
-    background: #eef3fb;
-  }
-
-  .field-clear:hover {
-    color: #1f2937;
-    text-decoration: underline;
-  }
-}
-
-/* ───────────── Controles segmentados ───────────── */
-.segmented {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  border-radius: var(--radius-inner);
-  background: linear-gradient(180deg, #e9eef6 0%, #f1f5fa 100%);
-  box-shadow:
-    inset 0 2px 5px rgba(15, 23, 42, 0.1),
-    inset 0 -1px 2px rgba(255, 255, 255, 0.9);
-}
-
-.segmented-btn {
-  min-height: 32px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: #475569;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    transform 150ms var(--ease-out),
-    background-color 180ms ease,
-    color 180ms ease,
-    box-shadow 180ms var(--ease-out);
-}
-
-.segmented-btn:active {
-  transform: scale(0.97);
-}
-
-.segmented-btn:focus-visible {
-  outline: 2px solid #3454c5;
-  outline-offset: 2px;
-}
-
-.segmented-btn.is-active {
-  background: rgba(255, 255, 255, 0.96);
-  color: #182832;
-  font-weight: 700;
-  box-shadow:
-    0 4px 10px -2px rgba(30, 41, 59, 0.12),
-    0 1px 3px rgba(15, 23, 42, 0.04),
-    inset 0 2px 2px rgba(255, 255, 255, 1),
-    inset 0 -2px 3px rgba(148, 163, 184, 0.14);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .segmented-btn:not(.is-active):hover {
-    background: rgba(255, 255, 255, 0.65);
-    color: #1f2937;
-  }
-}
-
-/* ───────────── Tabla ───────────── */
-.table-wrap {
-  overflow-x: auto;
-}
-
-.data-table {
-  width: 100%;
-  min-width: 720px;
-  table-layout: fixed;
-  border-collapse: collapse;
-  text-align: left;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.data-table th:nth-child(1),
-.data-table td:nth-child(1) {
-  width: 26%;
-}
-
-.data-table th:nth-child(2),
-.data-table td:nth-child(2) {
-  width: 13.5%;
-}
-
-.data-table th:nth-child(3),
-.data-table td:nth-child(3) {
-  width: 15.5%;
-}
-
-.data-table th:nth-child(5),
-.data-table td:nth-child(5) {
-  width: 138px;
-}
-
-.cell {
-  padding: 11px 14px;
-  border-bottom: 1px solid var(--line-soft);
-  vertical-align: middle;
-  white-space: nowrap;
-}
-
-.data-table th:first-child,
-.data-table td:first-child {
-  padding-left: 17px;
-}
-
-.cell-head {
-  padding-top: 8px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
-  background: #f9fafb;
-  color: var(--ink-soft);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.data-row {
-  transition: background-color 150ms ease;
-}
-
-.data-row:last-child .cell {
-  border-bottom: 0;
-}
-
-.cell-grave {
-  box-shadow: inset 3px 0 0 #d59a13;
-}
-
-.cell-strong {
-  font-weight: 600;
-}
-
-.cell-meta {
-  color: #7b8492;
-  font-size: 11px;
-}
-
-.student-cell {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 9px;
-}
-
-.avatar {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  flex-shrink: 0;
-  place-items: center;
-  border: 1px solid rgba(48, 75, 188, 0.14);
-  border-radius: 10px;
-  background: #eef1fa;
-  color: var(--brand-strong);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  box-shadow:
-    inset 0 1px 1.5px rgba(255, 255, 255, 0.75),
-    inset 0 -1.5px 2.5px rgba(15, 23, 42, 0.08);
-}
-
-.student-body {
-  display: block;
-  min-width: 0;
-}
-
-.student-name {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.student-body .cell-meta {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cell-detail {
-  white-space: normal;
-}
-
-.detail-text {
-  display: -webkit-box;
-  overflow: hidden;
-  margin: 0;
-  color: #334155;
-  font-size: 12px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
-.detail-meta {
-  margin: 3px 0 0;
-  overflow: hidden;
-  color: #7b8492;
-  font-size: 11px;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pill-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-}
-
-.row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-.row-actions .btn {
-  min-height: 28px;
-  padding: 0 8px;
-  font-size: 11.5px;
-}
-
-.pill {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  padding: 2px 7px;
-  border: 1px solid transparent;
+.reportes-planilla {
+  scrollbar-color: #b8c2d3 #f1f4f5;
+  scrollbar-width: thin;
+}
+.reportes-planilla * {
+  scrollbar-color: #b8c2d3 #f1f4f5;
+  scrollbar-width: thin;
+}
+.reportes-planilla ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.reportes-planilla ::-webkit-scrollbar-track {
+  background: #f1f4f5;
+}
+.reportes-planilla ::-webkit-scrollbar-thumb {
+  background: #c3ccd6;
+  border: 2px solid #f1f4f5;
   border-radius: 8px;
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 1.5;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-  box-shadow:
-    inset 0 1px 1.5px rgba(255, 255, 255, 0.75),
-    inset 0 -1.5px 2.5px rgba(15, 23, 42, 0.08);
 }
-
-.pill-academic {
-  border-color: rgba(40, 93, 59, 0.2);
-  background: #eef7f1;
-  color: #285d3b;
-}
-
-.pill-conductual {
-  border-color: rgba(37, 61, 159, 0.18);
-  background: #eef1fa;
-  color: #253d9f;
-}
-
-.pill-grave {
-  border-color: rgba(114, 82, 11, 0.16);
-  background: #faedc8;
-  color: #72520b;
-}
-
-.pill-mild {
-  border-color: rgba(40, 93, 59, 0.14);
-  background: #d9f1e2;
-  color: #285d3b;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .data-row:hover {
-    background: #f7f9fc;
-  }
-}
-
-/* ───────────── Carga y vacío ───────────── */
-.skeleton-line {
-  display: block;
-  height: 11px;
-  border-radius: 5px;
-  background: #e8ebf0;
-  animation: pulse-soft 1.4s ease-in-out infinite;
-}
-
-.cell:nth-child(1) .skeleton-line {
-  width: 78%;
-}
-
-.cell:nth-child(2) .skeleton-line {
-  width: 68%;
-}
-
-.cell:nth-child(3) .skeleton-line {
-  width: 58%;
-}
-
-.cell:nth-child(4) .skeleton-line {
-  width: 92%;
-}
-
-.cell:nth-child(5) .skeleton-line {
-  width: 72%;
-}
-
-.empty-state {
-  display: grid;
-  min-height: 240px;
-  margin: 16px;
-  padding: 28px 24px;
-  place-content: center;
-  justify-items: center;
-  gap: 0;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: var(--radius-inner);
-  background: rgba(248, 250, 252, 0.88);
-  box-shadow:
-    0 8px 18px -10px rgba(30, 41, 59, 0.12),
-    0 2px 6px -2px rgba(48, 75, 188, 0.05),
-    inset 0 2px 3px rgba(255, 255, 255, 0.95),
-    inset 0 -2px 5px rgba(148, 163, 184, 0.1);
-  text-align: center;
-}
-
-.empty-icon-frame {
-  display: grid;
-  width: 54px;
-  height: 54px;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: var(--radius-inner);
-  background: #eef1fa;
-  color: var(--ink-faint);
-  box-shadow:
-    0 4px 10px -4px rgba(48, 75, 188, 0.18),
-    inset 0 1.5px 2px rgba(255, 255, 255, 0.85),
-    inset 0 -2px 3px rgba(148, 163, 184, 0.12);
-}
-
-.empty-title {
-  margin: 12px 0 2px;
-  color: #1e323d;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.empty-text {
-  max-width: 34ch;
-  margin: 0 0 14px;
-  color: #475569;
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-
-/* ───────────── Paginación ───────────── */
-.table-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  min-height: 54px;
-  padding: 10px 18px;
-  border-top: 1px solid rgba(15, 23, 42, 0.07);
-  background: rgba(248, 250, 252, 0.7);
-}
-
-.table-count {
-  margin: 0;
-  color: var(--ink-faint);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.pager {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  color: #59606c;
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.pager-btn {
-  min-height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: #fff;
-  color: #414752;
-  font-size: 11.5px;
-  cursor: pointer;
-  transition:
-    transform 150ms var(--ease-out),
-    background-color 150ms ease,
-    border-color 150ms ease;
-}
-
-.pager-btn:active {
-  transform: scale(0.97);
-}
-
-.pager-btn:focus-visible {
-  outline: 2px solid #3454c5;
-  outline-offset: 2px;
-}
-
-.pager-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .pager-btn:not(:disabled):hover {
-    border-color: rgba(15, 23, 42, 0.22);
-    background: #f6f8fb;
-  }
-}
-
-/* ───────────── Toast ───────────── */
-.toast {
-  position: fixed;
-  top: 5rem;
-  right: 1.5rem;
-  z-index: 70;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  max-width: min(26rem, calc(100vw - 2rem));
-  padding: 12px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(14px);
-  box-shadow:
-    0 14px 28px -8px rgba(30, 41, 59, 0.14),
-    0 4px 10px -2px rgba(48, 75, 188, 0.08),
-    inset 0 2px 3px rgba(255, 255, 255, 0.95),
-    inset 0 -3px 6px rgba(148, 163, 184, 0.14);
-  animation: toast-in 260ms var(--ease-out) both;
-}
-
-.toast-text {
-  flex: 1;
-  min-width: 0;
-  color: #1e323d;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-.toast-close {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: #64748b;
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    transform 150ms var(--ease-out),
-    background-color 150ms ease,
-    color 150ms ease;
-}
-
-.toast-close:active {
-  transform: scale(0.92);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .toast-close:hover {
-    background: rgba(15, 23, 42, 0.06);
-    color: #1e293b;
-  }
-}
-
-.toast-close:focus-visible {
-  outline: 2px solid #3454c5;
-  outline-offset: 2px;
-}
-
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(-8px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-/* ───────────── Avisos ───────────── */
-.alert {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
-  padding: 10px 14px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.alert-error {
-  border-color: rgba(178, 59, 50, 0.22);
-  background: #fdf1f0;
-  color: #8a1c14;
-}
-
-.notice {
-  margin: 0;
-  padding: 8px 14px;
-  border: 1px solid rgba(48, 75, 188, 0.12);
-  border-radius: var(--radius-control);
-  background: #eef3fb;
-  color: #233e47;
-  font-size: 13px;
-}
-
-/* ───────────── Modales ───────────── */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(12, 28, 34, 0.55);
-  animation: backdrop-in 180ms ease-out both;
-}
-
-.modal-backdrop--top {
-  z-index: 60;
-}
-
-.modal-card {
-  width: 100%;
-  max-width: 28rem;
-  padding: 22px;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(14px);
-  box-shadow:
-    0 14px 28px -8px rgba(30, 41, 59, 0.14),
-    0 4px 10px -2px rgba(48, 75, 188, 0.08),
-    inset 0 2px 3px rgba(255, 255, 255, 0.95),
-    inset 0 -3px 6px rgba(148, 163, 184, 0.14);
-  animation: modal-in 220ms var(--ease-out) both;
-}
-
-.modal-title {
-  margin: 0;
-  color: #1b2a47;
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-}
-
-.modal-text {
-  margin: 8px 0 0;
-  color: #59606c;
-  font-size: 13.5px;
-  line-height: 1.55;
-}
-
-.modal-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 18px;
-}
-
-/* ───────────── Responsive ───────────── */
-@media (max-width: 639px) {
-  .toolbar {
-    padding-inline: 14px;
-  }
-
-  .toolbar-clear {
-    width: 100%;
-    margin-left: 0;
-  }
-
-  .cell {
-    padding-inline: 12px;
-  }
-
-  .data-table th:first-child,
-  .data-table td:first-child {
-    padding-left: 15px;
-  }
-
-  .toast {
-    right: 1rem;
-    left: 1rem;
-    max-width: none;
-  }
-}
-
-@media (min-width: 900px) {
-  .kpi-strip {
-    grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(250px, 1.35fr);
-  }
-
-  .kpi:nth-child(n + 3) {
-    border-top: 0;
-  }
-
-  .kpi:nth-child(3) {
-    border-left: 1px solid var(--line);
-  }
-
-  .kpi-composition {
-    grid-column: auto;
-    border-top: 0;
-    border-left: 1px solid var(--line);
-  }
-}
-
-/* ───────────── Movimiento y accesibilidad ───────────── */
-@keyframes pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes backdrop-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes fade-only {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes modal-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes pulse-soft {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .btn,
-  .pager-btn,
-  .data-row,
-  .suggestion-item,
-  .field-clear,
-  .segmented-btn,
-  .toast-close,
-  .composition-segment {
-    transition-duration: 1ms;
-  }
-
-  .btn:active,
-  .pager-btn:active,
-  .field-clear:active,
-  .suggestion-item:active,
-  .segmented-btn:active,
-  .toast-close:active {
-    transform: none;
-  }
-
-  .field-clear:active {
-    transform: translateY(-50%);
-  }
-
-  .modal-backdrop,
-  .modal-card,
-  .suggestions,
-  .toast {
-    animation: fade-only 180ms ease both;
-  }
-
-  .skeleton-line {
-    animation: none;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .kpi-strip,
-  .panel,
-  .toast,
-  .modal-card {
-    background: #fff;
-    backdrop-filter: none;
-  }
+.reportes-planilla ::-webkit-scrollbar-thumb:hover {
+  background: #a8b4c2;
 }
 </style>

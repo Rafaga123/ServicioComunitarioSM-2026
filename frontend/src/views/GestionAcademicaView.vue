@@ -1,6 +1,15 @@
 <script setup>
 import { ref, reactive, computed, watch, nextTick, onMounted } from 'vue'
 import {
+  ArrowDownTrayIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  MagnifyingGlassIcon,
+  PlusIcon,
+  XMarkIcon,
+} from '@heroicons/vue/24/outline'
+import {
   listarDocentes,
   listarTodosDocentes,
   crearDocente,
@@ -40,6 +49,7 @@ import {
   crearFormatoSecciones,
   eliminarFormatoSecciones,
 } from '../services/secciones'
+import { clasificarDependenciasSecciones } from '../services/dependencias'
 import { listarPeriodos, obtenerPeriodoActivo } from '../services/periodos'
 import { obtenerResumenGestion } from '../services/gestion'
 import {
@@ -103,8 +113,6 @@ const puedeGestionar = puedeEditarGestion
 const soloLectura = computed(() => !puedeGestionar.value)
 
 // ───────────── Catálogos ─────────────
-// dias, norm, nomPersona, nomEst, nomDocente y diaNombre viven en helpers.js
-
 // Registros por página (el backend acepta size de 1 a 100)
 const POR_PAGINA = 10
 
@@ -118,6 +126,7 @@ const tabs = [
   { id: 'docentes', label: 'Docentes', nuevo: 'Nuevo docente', singular: 'docente' },
   { id: 'horarios', label: 'Horarios', nuevo: 'Nuevo horario', singular: 'horario' },
 ]
+
 // Asignaturas y horarios son datos de Liceo. Cualquier cuenta de Escuela
 // (Secretaría o Coordinador, edite o no) no debe ver esas pestañas; el
 // administrador, sin nivel propio, sigue viéndolas todas.
@@ -129,6 +138,7 @@ const tabsVisibles = computed(() =>
     ? tabs.filter((t) => t.id !== 'asignaturas' && t.id !== 'horarios')
     : tabs,
 )
+
 // Navegación con flechas/Home/End entre pestañas (patrón ARIA de tablist).
 const moverTab = (evento, id) => {
   const teclas = ['ArrowLeft', 'ArrowRight', 'Home', 'End']
@@ -147,6 +157,7 @@ const moverTab = (evento, id) => {
   tab.value = nuevo
   nextTick(() => document.getElementById(`tab-${nuevo}`)?.focus())
 }
+
 const placeholders = {
   secciones: 'Buscar por grado, letra, nivel o docente titular',
   representantes: 'Buscar por nombre o apellido',
@@ -163,40 +174,27 @@ const vacios = {
   docentes: { titulo: 'Aún no hay docentes registrados', texto: 'Registra a los docentes con su cédula para poder asignarles asignaturas y horarios.', boton: 'Registrar docente' },
   horarios: { titulo: 'Aún no hay horarios registrados', texto: 'Necesitas secciones de Liceo, asignaturas y bloques académicos para armar el horario por bloques.', boton: 'Registrar horario' },
 }
+
 const tab = ref(
   tabsVisibles.value.some((t) => t.id === props.tabInicial) ? props.tabInicial : 'secciones',
 )
 const tabActual = computed(() => tabsVisibles.value.find((t) => t.id === tab.value))
 
-// ───────────── Datos (vacío: los listados conectados se llenan desde la API) ─────────────
-// secciones:      { id, idGrado, letra, periodoLectivo, idDocenteTitular, gradoNombre,
-//                   gradoNumero, nivel, docenteTitular }  (API /secciones)
-// representantes: { id, primerNombre, segundoNombre, primerApellido, segundoApellido, telefono }  (API /representantes)
-// estudiantes:    { id, cedula, primerNombre, ..., fechaNacimiento, nivel, idGrado, gradoNombre,
-//                   seccionLetra, periodoLectivo, idRepresentante, representanteNombre }  (API /estudiantes)
-// asignaturas:    { id, nombre, idGrado, periodoLectivo, docentes }  (API /asignaturas)
-// docentes:       { id, primerNombre, segundoNombre, primerApellido, segundoApellido, cedula, nivel }  (API /docentes)
-// horarios:       { id, idSeccion, idBloque, idAsignatura, idDocente, periodoLectivo, diaSemana,
-//                    seccion, grado, bloque, horaInicio, horaFin, asignatura, docente }  (API /horarios)
+// Docentes y representantes son directorios generales que no se filtran por
+// período lectivo en el backend. Se deshabilita el selector superior en ambas
+// pestañas manteniendo el período seleccionado en memoria para las insignias.
+const periodoDeshabilitado = computed(
+  () => tab.value === 'docentes' || tab.value === 'representantes',
+)
+
+// ───────────── Datos ─────────────
 const datos = reactive({ secciones: [], representantes: [], estudiantes: [], asignaturas: [], docentes: [], horarios: [] })
 
-// ───────────── Listados conectados a la API ─────────────
-// Docentes, representantes y estudiantes comparten el contrato paginado:
-// { items, total, offset, size }. El backend no busca por texto, así que el
-// filtrado se resuelve en el cliente sobre la lista completa.
-
-// Nivel educativo de la consulta:
-// - El administrador no tiene nivel propio y puede ver ambos; el filtro es suyo.
-// - Secretaría y Coordinadores quedan atados a su nivel (el backend también lo impone).
 const nivelFiltro = ref(esAdministrador.value ? '' : (nivelActual.value ?? ''))
-// Período con el que se trabajan Secciones, Asignaturas y Horarios. Se
-// inicializa con el activo del backend.
 const periodoSeleccionado = ref('')
-// Filtros de Estudiantes: año/grado y sección. El backend ya los acepta en
-// /estudiantes/ y en el listado de nóminas, así que la tabla y el PDF coinciden.
 const filtroAnio = ref('')
 const filtroSeccion = ref('')
-// Evita recargar dos veces cuando nivel/período reinician los filtros a la vez.
+
 let ajustandoFiltros = false
 const reiniciarFiltrosEstudiantes = () => {
   ajustandoFiltros = true
@@ -211,8 +209,6 @@ const alcanceNivel = computed(() =>
   nivelConsulta.value ? etiquetaNivel(nivelConsulta.value) : 'todos los niveles',
 )
 
-// Texto del estado vacío: cuando el filtro de nivel esconde todo, conviene
-// explicar por qué en vez de decir que no hay registros.
 const vacioTitulo = computed(() => {
   if (tab.value === 'secciones' && periodoSeleccionado.value) {
     return `No hay secciones en ${alcanceNivel.value} · ${periodoSeleccionado.value}`
@@ -249,7 +245,6 @@ const vacioTexto = computed(() => {
   return vacios[tab.value].texto
 })
 
-// "sección"/"secciones" según la pestaña, para los textos de totales.
 const sustantivo = computed(() => {
   const { singular, plural } = tabActual.value
   return { uno: singular, varios: plural ?? `${singular}s` }
@@ -262,8 +257,6 @@ const docentes = useRecursoPaginado({
   asignar: (items) => { datos.docentes = items },
   porDefecto: POR_PAGINA,
 })
-// Secciones se muestra completa (son pocas) y agrupada por grado/letra, así
-// que no usa el selector "Por página". El período se inyecta en ambas consultas.
 const secciones = useRecursoPaginado({
   listar: (args) => listarSecciones({
     ...args,
@@ -285,8 +278,6 @@ const representantes = useRecursoPaginado({
   porDefecto: POR_PAGINA,
 })
 const estudiantes = useRecursoPaginado({
-  // El composable solo conoce el nivel: aquí se inyectan año, sección y
-  // período para que la paginación y la búsqueda usen los mismos filtros.
   listar: (args) => listarEstudiantes({
     ...args,
     idGrado: filtroSeccion.value ? undefined : (filtroAnio.value || undefined),
@@ -303,8 +294,6 @@ const estudiantes = useRecursoPaginado({
   asignar: (items) => { datos.estudiantes = items },
   porDefecto: POR_PAGINA,
 })
-// Las asignaturas pertenecen a un grado y a un año lectivo: se consultan con
-// el mismo período elegido en Secciones para no mezclar períodos distintos.
 const asignaturas = useRecursoPaginado({
   listar: (args) => listarAsignaturas({
     ...args,
@@ -318,8 +307,6 @@ const asignaturas = useRecursoPaginado({
   asignar: (items) => { datos.asignaturas = items },
   porDefecto: POR_PAGINA,
 })
-// El listado plano de horarios ya no tiene vista propia: solo se mantiene
-// conectado para los totales y los formularios. La grilla se carga aparte.
 const horarios = useRecursoPaginado({
   listar: (args) => listarHorarios({
     ...args,
@@ -353,10 +340,7 @@ const cargarTodosAsignaturas = asignaturas.cargarTodos
 const cargarHorarios = horarios.cargar
 const cargarTodosHorariosApi = horarios.cargarTodos
 
-// Conteos globales para las insignias de las pestañas. Se piden una sola vez
-// al /gestion/resumen en vez de esperar a que se visite cada listado. El
-// resumen se pide para el período seleccionado (no solo para el activo), para
-// que las insignias coincidan con las tablas.
+// Conteos globales para las insignias de las pestañas.
 const resumen = reactive({ datos: null, liceo: null, cargando: false, error: '' })
 let resumenSolicitud = 0
 const cargarResumen = async () => {
@@ -366,9 +350,6 @@ const cargarResumen = async () => {
   const nivel = nivelConsulta.value || undefined
   const periodoLectivo = periodoSeleccionado.value || undefined
   try {
-    // Horarios es siempre de Liceo: con el filtro en Escuela hace falta un
-    // segundo conteo para que su insignia no muestre 0 mientras la grilla
-    // sigue mostrando secciones de Liceo.
     const [datos, liceo] = await Promise.all([
       obtenerResumenGestion({ nivel, periodoLectivo }),
       esAdministrador.value && nivel === NIVELES.ESCUELA
@@ -393,8 +374,6 @@ watch(nivelConsulta, () => {
   resumen.liceo = null
   cargarResumen()
 })
-// Los totales de los listados cambian al crear o eliminar registros: eso también
-// debe reflejarse en las insignias de las demás pestañas.
 watch(
   () => [
     seccionesApi.total,
@@ -407,20 +386,10 @@ watch(
   () => { cargarResumen() },
 )
 
-// Cambiar el período recarga la matriz de secciones, las asignaturas, los
-// horarios y los catálogos de ese año. Estudiantes filtra por período; en
-// Representantes se recalculan los estudiantes a cargo (el backend de ese
-// listado aún no filtra por año).
 watch(periodoSeleccionado, () => {
-  // Las opciones de año/sección dependen del período; una selección anterior
-  // podría ya no existir en el año elegido.
   reiniciarFiltrosEstudiantes()
-  // Las insignias cuentan por período: se recalculan con el año elegido.
   cargarResumen()
-  // El catálogo del formulario de horarios también es de un año concreto.
   invalidarCatalogoHorarios()
-  // Grados, secciones y períodos del formulario (y la matriz de Secciones)
-  // son del período elegido.
   if (catalogos.periodoCargado !== periodoSeleccionado.value) cargarCatalogos()
   if (tab.value === 'estudiantes' && estudiantesApi.cargado) {
     recargarEstudiantesPorFiltro()
@@ -428,9 +397,6 @@ watch(periodoSeleccionado, () => {
   if (tab.value === 'representantes') {
     cargarEstudiantesReps()
   }
-  // La carga inicial ya se hace en onMounted; solo reaccionamos a cambios
-  // posteriores del selector de período. Si hay búsqueda activa se recarga la
-  // caché completa para que el filtro siga funcionando.
   if (tab.value === 'secciones' && seccionesApi.cargado) {
     pagina.secciones = 1
     secciones.reiniciar()
@@ -448,16 +414,12 @@ watch(periodoSeleccionado, () => {
   }
 })
 
-// ───────────── Catálogos del formulario de estudiantes ─────────────
-// grados y secciones se piden para el nivel de la consulta; el período activo
-// define el año escolar con el que se crea una sección si todavía no existe.
+// ───────────── Catálogos del formulario ─────────────
 const catalogos = reactive({
   grados: [],
   secciones: [],
   periodos: [],
   periodoActivo: null,
-  // Año con el que se cargaron grados/secciones; evita recargar dos veces al
-  // inicializar el período activo.
   periodoCargado: '',
   cargando: false,
   error: '',
@@ -469,9 +431,6 @@ const cargarCatalogos = async () => {
   const periodoPedido = periodoSeleccionado.value || undefined
   try {
     const nivel = nivelConsulta.value || undefined
-    // El período activo es de lectura de gestión y siempre está disponible.
-    // /gestion/periodos sigue siendo solo ADMIN: si el backend aún no lo
-    // habilitó al coordinador académico, se cae al activo sin tumbar la carga.
     const [grados, secciones, periodo] = await Promise.all([
       listarTodosGrados({ nivel }),
       listarTodasSecciones({ nivel, periodoLectivo: periodoPedido }),
@@ -489,8 +448,6 @@ const cargarCatalogos = async () => {
     }
     catalogos.periodoActivo = periodo
     if (periodo && !periodoSeleccionado.value) periodoSeleccionado.value = periodo.anio
-    // El backend usa el período activo si no se envía uno: al fijarlo arriba,
-    // las secciones cargadas ya corresponden a ese año.
     catalogos.periodoCargado = periodoSeleccionado.value
   } catch (error) {
     catalogos.error = error?.message || 'No se pudieron cargar los grados, las secciones o los períodos.'
@@ -499,9 +456,6 @@ const cargarCatalogos = async () => {
   }
 }
 
-// Opciones de los filtros de Estudiantes. Se derivan del catálogo ya cargado
-// para no hacer peticiones extra y para que año y sección sean coherentes con
-// el nivel y el período activos.
 const seccionesDelPeriodo = computed(() => {
   const anio = Number(periodoSeleccionado.value)
   return catalogos.secciones.filter(
@@ -531,14 +485,11 @@ const resumenFiltrosEstudiantes = computed(() => {
   const grado = filtroAnio.value
     ? gradosFiltro.value.find((g) => g.id === Number(filtroAnio.value))
     : null
-  // Con el filtro de nivel en «Todos», el año o la sección ya determinan el
-  // nivel. Se muestra ese alcance para que coincida con lo que se exporta.
   const nivelInferido = seccion?.nivel || grado?.nivel || ''
   const alcance = nivelConsulta.value || !nivelInferido
     ? alcanceNivel.value
     : etiquetaNivel(nivelInferido)
   if (seccion) {
-    // La etiqueta de la sección ya incluye el año/grado: no repetirlo.
     partes.push(etiquetaSeccionGrilla(seccion))
   } else if (grado) {
     partes.push(grado.nombre)
@@ -546,10 +497,6 @@ const resumenFiltrosEstudiantes = computed(() => {
   return partes.length ? `${alcance} · ${partes.join(' · ')}` : alcance
 })
 
-// El selector del formulario de estudiantes necesita TODOS los representantes,
-// sin el filtro de nivel de la pestaña: un representante es global y puede no
-// tener estudiantes en el nivel consultado. Se cachea aparte de la lista que
-// usa la búsqueda de la pestaña Representantes.
 const repsFormulario = reactive({ items: [], listo: false, cargando: false, error: '' })
 const cargarRepsFormulario = async () => {
   if (repsFormulario.cargando) return
@@ -570,10 +517,6 @@ const invalidarRepsFormulario = () => {
   repsFormulario.listo = false
 }
 
-// La pestaña Representantes necesita TODOS los estudiantes del nivel para
-// mostrar «Estudiantes a cargo»; la tabla paginada solo trae una página. El
-// listado de representantes no filtra por período (el backend aún no lo
-// admite), así que los estudiantes tampoco se acotan por período aquí.
 const estudiantesReps = reactive({ items: [], cargando: false, error: '' })
 let solicitudEstudiantesReps = 0
 const cargarEstudiantesReps = async () => {
@@ -596,9 +539,6 @@ const cargarEstudiantesReps = async () => {
   }
 }
 
-// Titulares posibles para secciones de Escuela. Se cargan aparte porque el
-// docente titular es opcional y no debe bloquear el formulario si no hay
-// docentes registrados todavía.
 const titulares = reactive({ items: [], listo: false, cargando: false, error: '' })
 const cargarTitulares = async () => {
   if (titulares.cargando) return
@@ -619,9 +559,6 @@ const invalidarTitulares = () => {
   titulares.listo = false
 }
 
-// Catálogo del panel de asignaturas: docentes y grados de Liceo. Se pide aparte
-// porque el filtro de nivel de la pestaña puede estar en Escuela y aun así hay
-// que poder registrar asignaturas.
 const catalogoAsignaturas = reactive({
   docentes: [],
   grados: [],
@@ -654,16 +591,11 @@ const invalidarCatalogoAsignaturas = () => {
 }
 
 // ───────────── Vista de Horarios: grilla semanal ─────────────
-// Es la única vista de la pestaña: una sección por vez, filas = bloques de la
-// jornada (con los recreos) y columnas = lunes a viernes. No hay filtro de
-// nivel aquí: los horarios son siempre de Liceo.
 const seccionGrilla = ref(null)
 const bloquesGrilla = reactive({ items: [], listo: false, cargando: false, error: '' })
 const semanaGrilla = reactive({ items: [], seccionId: null, cargando: false, error: '' })
 let solicitudSemana = 0
 
-// Las secciones de la grilla se piden aparte del catálogo general: así el
-// filtro de nivel usado en otras pestañas no puede ocultar las de Liceo.
 const seccionesLiceo = ref([])
 const seccionesGrillaCargadas = ref(false)
 const seccionesGrillaCargando = ref(false)
@@ -697,8 +629,6 @@ const cargarSeccionesGrilla = async () => {
     seccionesGrillaCargadas.value = true
   } catch (error) {
     if (solicitud !== solicitudSeccionesGrilla) return
-    // Sin el catálogo no se puede distinguir «no hay secciones» de «falló la
-    // carga»: se guarda el error para ofrecer reintento en la grilla.
     seccionesLiceo.value = []
     seccionesGrillaError.value =
       error?.message || 'No se pudieron cargar las secciones de Liceo.'
@@ -766,8 +696,6 @@ const recargarGrilla = () => {
   if (seccionGrilla.value) cargarSemanaGrilla()
 }
 
-// Al cargar el catálogo de Liceo (o cambiar de período) la sección elegida
-// puede dejar de existir; en ese caso la grilla vuelve a pedir una sección.
 watch(seccionesGrilla, (lista) => {
   if (!seccionesGrillaCargadas.value) return
   if (seccionGrilla.value && !lista.some((s) => s.id === seccionGrilla.value.id)) {
@@ -775,15 +703,12 @@ watch(seccionesGrilla, (lista) => {
   }
 })
 
-// Cambiar de sección en el selector recarga su semana.
 watch(seccionGrilla, () => {
   if (tab.value === 'horarios') cargarSemanaGrilla()
 })
 
 watch(periodoSeleccionado, () => {
   if (tab.value !== 'horarios') return
-  // La sección elegida pertenece al período anterior: se limpia antes de
-  // recargar el catálogo del nuevo año.
   if (
     seccionGrilla.value &&
     Number(seccionGrilla.value.periodoLectivo) !== Number(periodoSeleccionado.value)
@@ -794,9 +719,6 @@ watch(periodoSeleccionado, () => {
   if (seccionGrilla.value) cargarSemanaGrilla()
 })
 
-// Catálogo del panel de horarios: secciones de Liceo (para elegir el grado),
-// asignaturas con sus docentes vinculados, bloques académicos y un listado
-// completo de horarios para detectar choques de sección/docente.
 const catalogoHorarios = reactive({
   secciones: [],
   asignaturas: [],
@@ -809,8 +731,6 @@ const catalogoHorarios = reactive({
 let promesaCatalogoHorarios = null
 let versionCatalogoHorarios = 0
 const cargarCatalogoHorarios = () => {
-  // El catálogo solo se usa en el formulario de alta/edición: en modo consulta
-  // el listado se sirve directamente desde el endpoint paginado.
   if (!puedeGestionar.value) return Promise.resolve()
   if (catalogoHorarios.listo) return Promise.resolve()
   if (promesaCatalogoHorarios) return promesaCatalogoHorarios
@@ -834,7 +754,6 @@ const cargarCatalogoHorarios = () => {
           periodoLectivo: periodoSeleccionado.value || undefined,
         }),
       ])
-      // Si algo invalidó el catálogo mientras cargaba, estos datos ya no sirven.
       if (version !== versionCatalogoHorarios) return
       catalogoHorarios.secciones = secciones.items
       catalogoHorarios.asignaturas = asignaturas.items
@@ -861,7 +780,6 @@ const invalidarCatalogoHorarios = () => {
   catalogoHorarios.listo = false
 }
 
-// Pestaña cuyo listado vive en el backend.
 const apiTab = computed(() =>
   ({
     secciones: seccionesApi,
@@ -903,8 +821,6 @@ const refrescarDocentes = () => {
   return docentes.refrescar({ conTodos: filtrando.value })
 }
 const refrescarSecciones = async () => {
-  // El catálogo decide el formato de cada fila, así que hay que esperarlo
-  // junto con el listado antes de volver a pintar la matriz.
   invalidarCatalogoHorarios()
   await Promise.all([
     cargarCatalogos(),
@@ -927,14 +843,9 @@ const refrescarHorarios = () => {
 }
 
 onMounted(async () => {
-  // Los conteos no dependen del período ni del catálogo: se piden en cuanto
-  // monta la vista para que todas las pestañas tengan su insignia.
   cargarResumen()
-  // Primero los catálogos: así el período activo ya está elegido cuando se
-  // pide la primera página de secciones.
   await cargarCatalogos()
   const enHorarios = tab.value === 'horarios'
-  // Horarios solo usa la grilla: la lista plana no se pide nunca.
   if (apiTab.value && !enHorarios) cargarTab(1)
   if (enHorarios) {
     cargarSeccionesGrilla()
@@ -950,7 +861,6 @@ onMounted(async () => {
 })
 
 // ───────────── Helpers ─────────────
-// norm, nomPersona, nomEst, nomDocente y diaNombre vienen de helpers.js
 const etiqueta = (t, x) =>
   t === 'secciones'
     ? `${x.gradoNombre || 'Grado'} · Sección ${x.letra || '—'}`
@@ -964,7 +874,7 @@ const etiqueta = (t, x) =>
           ? `${x.seccion || x.grado || 'Horario'} · ${diaNombre(x.diaSemana)} ${x.bloque || ''}`
           : nomPersona(x)
 
-// ───────────── Búsqueda (un solo campo por pestaña) ─────────────
+// ───────────── Búsqueda ─────────────
 const busq = reactive({ secciones: '', representantes: '', estudiantes: '', asignaturas: '', docentes: '', horarios: '' })
 
 const listaAsignaturas = computed(() => {
@@ -972,7 +882,6 @@ const listaAsignaturas = computed(() => {
   return datos.asignaturas.filter((a) => !q || norm(a.nombre).includes(q))
 })
 
-// Texto sobre el que se busca en cada pestaña conectada a la API.
 const textoBusqueda = (t, x) => {
   if (t === 'secciones') {
     return `${x.gradoNombre ?? ''} ${x.letra ?? ''} ${x.nivel ?? ''} ${x.periodoLectivo ?? ''} ${x.docenteTitular ?? ''}`
@@ -989,8 +898,6 @@ const textoBusqueda = (t, x) => {
   return etiqueta(t, x)
 }
 
-// Búsqueda de las pestañas conectadas: el backend no filtra, así que se hace
-// en el cliente sobre la lista completa (sin mayúsculas ni acentos).
 const busqTab = computed(() => norm(busq[tab.value]).trim())
 const filtrando = computed(() => Boolean(apiTab.value) && busqTab.value !== '')
 const filtrados = computed(() => {
@@ -1004,12 +911,25 @@ const cargandoTab = computed(
   () => Boolean(apiTab.value && (apiTab.value.loading || apiTab.value.cargandoTodos)),
 )
 
+const hayFiltrosTab = computed(() => {
+  if (tab.value === 'horarios') return false
+  if (busq[tab.value]?.trim()) return true
+  if (tab.value === 'estudiantes' && (filtroAnio.value || filtroSeccion.value)) return true
+  return false
+})
+
+const limpiarFiltrosTab = () => {
+  busq[tab.value] = ''
+  if (tab.value === 'estudiantes' && (filtroAnio.value || filtroSeccion.value)) {
+    reiniciarFiltrosEstudiantes()
+    recargarEstudiantesPorFiltro()
+  }
+}
+
 // ───────────── Paginación ─────────────
 const pagina = reactive({ secciones: 1, representantes: 1, estudiantes: 1, asignaturas: 1, docentes: 1, horarios: 1 })
-Object.keys(busq).forEach((k) => watch(() => busq[k], () => { pagina[k] = 1 })) // al buscar, vuelve a la página 1
+Object.keys(busq).forEach((k) => watch(() => busq[k], () => { pagina[k] = 1 }))
 
-// Al buscar en una pestaña conectada se necesita la lista completa para
-// filtrar en el cliente.
 watch(() => [tab.value, busq[tab.value]], () => {
   pagina[tab.value] = 1
   const api = apiTab.value
@@ -1022,8 +942,6 @@ const listaTab = computed(() => {
   return listaAsignaturas.value
 })
 
-// Las pestañas conectadas usan el total y la página del servidor, salvo con
-// búsqueda activa: entonces se pagina en cliente sobre la lista filtrada.
 const tamanoPagina = computed(() => apiTab.value?.size ?? POR_PAGINA)
 const totalFiltrado = computed(() => {
   const api = apiTab.value
@@ -1063,12 +981,10 @@ const irPagina = (n) => {
   cargarTab(destino)
 }
 
-// Se observa el tamaño en vez de usar @change en el <select>: así la recarga
-// siempre ocurre después de que v-model actualizó el tamaño del recurso.
 const vigilarTamano = (nombre, api, recargar) =>
   watch(() => api.size, () => {
     pagina[nombre] = 1
-    if (tab.value !== nombre || filtrando.value) return // se repagina en cliente
+    if (tab.value !== nombre || filtrando.value) return
     api.page = 1
     recargar(1)
   })
@@ -1078,8 +994,6 @@ vigilarTamano('estudiantes', estudiantesApi, cargarEstudiantes)
 vigilarTamano('asignaturas', asignaturasApi, cargarAsignaturas)
 vigilarTamano('horarios', horariosApi, cargarHorarios)
 
-// Un cambio de año/sección debe descartar la caché: el total y la búsqueda
-// cliente vuelven a calcularse sobre el nuevo conjunto de estudiantes.
 const recargarEstudiantesPorFiltro = () => {
   pagina.estudiantes = 1
   estudiantes.reiniciar()
@@ -1093,7 +1007,6 @@ watch(filtroAnio, () => {
     filtroSeccion.value &&
     !seccionesFiltro.value.some((s) => s.id === Number(filtroSeccion.value))
   ) {
-    // El año ya no contiene la sección elegida: el watcher de sección recarga.
     filtroSeccion.value = ''
     return
   }
@@ -1104,8 +1017,6 @@ watch(filtroSeccion, () => {
   recargarEstudiantesPorFiltro()
 })
 
-// Cambiar el nivel reinicia los listados del servidor y recarga los catálogos
-// del formulario (grados y secciones del nivel).
 watch(nivelFiltro, () => {
   if (!esAdministrador.value) return
   reiniciarFiltrosEstudiantes()
@@ -1121,18 +1032,12 @@ watch(nivelFiltro, () => {
   estudiantes.reiniciar()
   asignaturas.reiniciar()
   horarios.reiniciar()
-  // Con búsqueda activa hay que recargar la caché completa; sin ella, la
-  // primera página del nuevo nivel.
   if (apiTab.value) recargarTab()
   cargarCatalogos()
   if (tab.value === 'representantes') cargarEstudiantesReps()
 })
 
 const totalTab = (id) => {
-  // El resumen es la fuente de verdad: incluye pestañas que todavía no se
-  // visitaron. Mientras carga se conserva el total local del listado activo.
-  // Horarios es siempre de Liceo: con el filtro en Escuela se usa el conteo de
-  // Liceo para no mostrar 0 mientras la grilla sigue mostrando secciones.
   const conteo = id === 'horarios' && resumen.liceo ? resumen.liceo : resumen.datos
   if (conteo && Object.prototype.hasOwnProperty.call(conteo, id)) return conteo[id]
   if (id === 'secciones') return seccionesApi.total
@@ -1156,8 +1061,8 @@ const panel = reactive({ abierto: false, modo: 'crear' })
 const form = ref({})
 const errorForm = ref('')
 const panelRef = ref(null)
-// Devuelve el foco al control que abrió el panel al cerrarlo.
 let focoAntesDelPanel = null
+
 watch(
   () => panel.abierto,
   (abierto) => {
@@ -1173,8 +1078,6 @@ watch(
   },
 )
 const repBusq = ref('')
-// Al abrir el panel con valores precargados (por ejemplo desde una celda de la
-// grilla) los watchers de dependencias no deben borrar lo ya elegido.
 let prefijandoHorario = false
 
 const formVacio = {
@@ -1182,14 +1085,10 @@ const formVacio = {
     idGrado: '',
     formato: '',
     periodoLectivo: periodoSeleccionado.value || '',
-    // Un docente distinto por sección: A, B y U pueden tener titulares propios.
     titulares: { U: null, A: null, B: null },
     letra: '',
     idDocenteTitular: null,
   }),
-  // El nivel no existe en el modelo del backend para representantes: se pide
-  // para saber con qué nivel de estudiante se vinculará y se conserva solo en
-  // el formulario (el servicio no lo envía en el payload).
   representantes: () => ({
     primerNombre: '', segundoNombre: '', primerApellido: '', segundoApellido: '', telefono: '',
     nivel: nivelFiltro.value || '',
@@ -1202,8 +1101,6 @@ const formVacio = {
     segundoApellido: '',
     fechaNacimiento: '',
     idGrado: '',
-    // El estudiante pertenece a una sección ya registrada; nunca se crea una
-    // sección automáticamente al guardar.
     idSeccion: null,
     idRepresentante: null,
     representanteNombre: '',
@@ -1225,9 +1122,6 @@ const formVacio = {
   }),
 }
 
-// Registro rápido de representante dentro del panel de estudiantes. Es un
-// formulario independiente: abrirlo no cambia de pestaña ni toca `form`, así
-// que los datos ya escritos del estudiante se conservan.
 const repInline = reactive({
   abierto: false,
   guardando: false,
@@ -1242,11 +1136,12 @@ const reiniciarRepInline = () => {
 }
 const tituloPanel = computed(() => (panel.modo === 'crear' ? tabActual.value.nuevo : `Editar ${tabActual.value.singular}`))
 
-// El nivel del grado define si se ofrece docente titular (solo Escuela).
 const gradoDelFormulario = computed(() =>
   catalogos.grados.find((g) => g.id === Number(form.value.idGrado)),
 )
-const esSeccionEscuela = computed(() => gradoDelFormulario.value?.nivel === 'ESCUELA')
+const esSeccionEscuela = computed(
+  () => (gradoDelFormulario.value?.nivel ?? form.value?.nivel) === 'ESCUELA',
+)
 const formatoDelFormulario = computed(
   () => form.value.formato || (form.value.letra === 'U' ? 'unica' : form.value.letra ? 'dividida' : ''),
 )
@@ -1255,10 +1150,22 @@ const fijarTitular = (letra, valor) => {
   form.value.titulares ??= { U: null, A: null, B: null }
   form.value.titulares[letra] = valor === '' || valor === null ? null : Number(valor)
 }
+
+// Etiquetas legibles para las fichas de solo lectura en modo edición.
+const gradoAsignaturaTexto = computed(() => {
+  const g = catalogoAsignaturas.grados.find((x) => x.id === Number(form.value.idGrado))
+  return g?.nombre || form.value.gradoNombre || '—'
+})
+const seccionHorarioTexto = computed(() => {
+  const s = seccionDelHorario.value
+  if (s) {
+    return `${s.gradoNombre || `Grado ${s.gradoNumero ?? ''}`} · Sección ${s.letra}`
+  }
+  return form.value.seccion || form.value.grado || '—'
+})
+
 const enfocarPrimerCampo = async () => {
   await nextTick()
-  // Al editar una sección casi todos los campos están bloqueados; hay que
-  // buscar el primero habilitado o, si no hay ninguno, enfocar el panel.
   const campo = panelRef.value?.querySelector(
     'input:not([disabled]), select:not([disabled]), textarea:not([disabled])',
   )
@@ -1283,18 +1190,13 @@ const abrirEditar = async (item) => {
   if (tab.value === 'horarios') await cargarCatalogoHorarios()
   const copia = JSON.parse(JSON.stringify(item))
   if (tab.value === 'secciones') {
-    // El grado y la letra no se pueden cambiar: el backend solo acepta letra,
-    // período y docente titular en el PUT, y A/B deben ir juntas.
     copia.idGrado = item.idGrado ?? ''
     copia.letra = item.letra ?? ''
     copia.formato = item.letra === 'U' ? 'unica' : 'dividida'
     copia.titulares = { ...formVacio.secciones().titulares }
   } else if (tab.value === 'estudiantes') {
-    // La API ya devuelve el grado y la sección a la que pertenece.
     copia.idGrado = item.idGrado ?? ''
     copia.idSeccion = item.idSeccion ?? null
-    // Se conservan aunque el filtro de nivel oculte alguno de ellos, para que
-    // el selector no quede vacío al editar un estudiante existente.
     copia.gradoActual = {
       id: item.idGrado,
       nombre: item.gradoNombre,
@@ -1308,14 +1210,11 @@ const abrirEditar = async (item) => {
       periodoLectivo: item.periodoLectivo,
     }
   } else if (tab.value === 'asignaturas') {
-    // El grado y el período son fijos en el PUT (el backend rechaza el año).
     copia.idGrado = item.idGrado ?? ''
     copia.periodoLectivo = item.periodoLectivo ?? ''
     copia.docentesAnteriores = (item.docentes ?? []).map((d) => d.id)
     copia.docenteIds = [...copia.docentesAnteriores]
   } else if (tab.value === 'horarios') {
-    // El DTO trae los nombres y los id's; el catálogo aporta id_grado para
-    // filtrar las asignaturas. Se conserva lo original por si cambió el filtro.
     const seccionCatalogo = catalogoHorarios.secciones.find(
       (s) => s.id === item.idSeccion,
     )
@@ -1366,8 +1265,6 @@ const cerrarPanel = () => {
 }
 const irA = (id) => { cerrarPanel(); tab.value = id }
 
-// "Celda vacía" de la matriz de secciones: abre el panel con grado, formato y
-// período ya puestos para no obligar a repetir lo que el usuario eligió.
 const crearSeccionEn = ({ idGrado, formato, periodoLectivo }) => {
   if (!puedeGestionar.value) return
   form.value = {
@@ -1383,16 +1280,12 @@ const crearSeccionEn = ({ idGrado, formato, periodoLectivo }) => {
   enfocarPrimerCampo()
 }
 
-// Desde una sección de Liceo se salta a Horarios con la grilla de esa sección.
-// Escuela no se enlaza: su horario es corrido, no por bloques.
 const verHorario = (seccion) => {
   if (!tabsVisibles.value.some((t) => t.id === 'horarios')) return
   seccionGrilla.value = seccion
   tab.value = 'horarios'
 }
 
-// Alta de un horario desde una celda de la grilla: sección, bloque y día ya
-// vienen elegidos; el usuario solo completa asignatura y docente.
 const crearHorarioEn = async ({ idSeccion, idBloque, diaSemana } = {}) => {
   if (!puedeGestionar.value) return
   const seccion =
@@ -1405,8 +1298,6 @@ const crearHorarioEn = async ({ idSeccion, idBloque, diaSemana } = {}) => {
     diaSemana: diaSemana ?? '',
     periodoLectivo: seccion?.periodoLectivo || periodoSeleccionado.value || '',
   }
-  // La sección ya se conoce aunque el catálogo tarde en cargar: se conserva
-  // como "actual" para que el selector la muestre de inmediato.
   if (seccion) form.value.seccionActual = { ...seccion }
   panel.modo = 'crear'
   errorForm.value = ''
@@ -1419,8 +1310,7 @@ const crearHorarioEn = async ({ idSeccion, idBloque, diaSemana } = {}) => {
   enfocarPrimerCampo()
 }
 
-// Exportación con el generador de PDF del backend: se crea el documento y se
-// descarga el archivo devuelto por /listados.
+// Exportación PDF
 const guardarArchivoDescargado = ({ blob, nombre }) => {
   const url = URL.createObjectURL(blob)
   const enlace = document.createElement('a')
@@ -1429,7 +1319,6 @@ const guardarArchivoDescargado = ({ blob, nombre }) => {
   document.body.appendChild(enlace)
   enlace.click()
   enlace.remove()
-  // Revocar de inmediato puede cancelar la descarga en algunos navegadores.
   setTimeout(() => URL.revokeObjectURL(url), 10000)
 }
 
@@ -1454,24 +1343,21 @@ const exportarHorario = async () => {
   }
 }
 
-// Las exportaciones de Estudiantes, Representantes y Docentes se generan por
-// nivel. El administrador elige el nivel, salvo que el filtro de año/sección ya
-// lo determine; el PDF no mezcla Liceo y Escuela.
 const EXPORTACIONES_TAB = {
   estudiantes: {
     tipo: 'nominas',
-    etiqueta: 'Exportar estudiantes',
+    etiqueta: 'Exportar PDF',
     ayuda: 'Nómina del año/sección seleccionados (o del nivel y período elegidos); la búsqueda por texto no se incluye.',
   },
   representantes: {
     tipo: 'representantes',
-    etiqueta: 'Exportar representantes',
-    ayuda: 'Representantes del nivel del usuario y del período seleccionado.',
+    etiqueta: 'Exportar PDF',
+    ayuda: 'Representantes con estudiantes activos en el nivel seleccionado; la búsqueda por texto no se incluye.',
   },
   docentes: {
     tipo: 'docentes',
-    etiqueta: 'Exportar docentes',
-    ayuda: 'Docentes del nivel del usuario y del período seleccionado.',
+    etiqueta: 'Exportar PDF',
+    ayuda: 'Docentes del nivel seleccionado; la búsqueda por texto no se incluye.',
   },
 }
 const exportacionTab = computed(() => EXPORTACIONES_TAB[tab.value] ?? null)
@@ -1492,7 +1378,7 @@ const exportarListadoDeTab = async () => {
     ? nivelExportacion.value
     : nivelConsulta.value
   if (!nivel) {
-    avisar('Elige Liceo o Escuela en el filtro de nivel para exportar.')
+    avisar('Elige Liceo o Escuela en el selector de nivel para exportar.')
     return
   }
 
@@ -1520,8 +1406,6 @@ const exportarListadoDeTab = async () => {
 
 watch(tab, (valor) => {
   cerrarPanel()
-  // La primera vez que se abre una pestaña conectada se pide la página 1.
-  // Horarios no tiene lista: solo trabaja con la grilla.
   if (apiTab.value && !apiTab.value.cargado && !apiTab.value.loading && valor !== 'horarios') {
     cargarTab(1)
   }
@@ -1565,11 +1449,8 @@ const quitarRep = () => {
   form.value.representanteNombre = ''
 }
 
-// Alta de representante sin abandonar el formulario del estudiante.
 const abrirRepInline = () => {
   if (!puedeGestionar.value) return
-  // Aquí el nivel se infiere del grado del estudiante que se está registrando,
-  // igual que en la pestaña Estudiantes.
   repInline.form.nivel =
     catalogos.grados.find((g) => g.id === Number(form.value.idGrado))?.nivel ||
     nivelFiltro.value ||
@@ -1601,12 +1482,8 @@ const guardarRepInline = async () => {
     } else if (!repsFormulario.items.some((r) => r.id === creado.id)) {
       repsFormulario.items.push(creado)
     }
-    // Se selecciona automáticamente y se cierra solo el subformulario: el
-    // estudiante sigue abierto con todos sus datos intactos.
     agregarRep(creado)
     cerrarRepInline()
-    // La pestaña Representantes se actualiza sin invalidar la caché que usa
-    // este formulario (refrescarRepresentantes sí la invalidaría).
     await representantes.refrescar()
     avisar('Representante registrado y vinculado al estudiante.')
   } catch (error) {
@@ -1616,11 +1493,7 @@ const guardarRepInline = async () => {
   }
 }
 
-// Catálogos del formulario de estudiantes. Se toman del catálogo general (que
-// ya está acotado al período elegido) y se añade lo que ya tenía el estudiante
-// al editar para que el filtro de nivel nunca deje un selector vacío.
 const gradosDelFormulario = computed(() => {
-  // Solo se ofrecen grados que tengan al menos una sección en el período.
   const idsConSeccion = new Set(catalogos.secciones.map((s) => Number(s.idGrado)))
   const grados = catalogos.grados.filter((g) => idsConSeccion.has(Number(g.id)))
   const actual = form.value?.gradoActual
@@ -1642,7 +1515,6 @@ const seccionesDelFormulario = computed(() => {
       s.id === seleccionada,
   )
 })
-// Si cambia el grado, la sección elegida deja de ser válida.
 watch(() => form.value?.idGrado, (id, anterior) => {
   if (!panel.abierto || tab.value !== 'estudiantes' || anterior === id) return
   const seccion = seccionesDelFormulario.value.find(
@@ -1652,7 +1524,6 @@ watch(() => form.value?.idGrado, (id, anterior) => {
     form.value.idSeccion = null
   }
 })
-// Al corregir la sección que faltaba, se retira el aviso anterior.
 watch(() => form.value?.idSeccion, (valor, anterior) => {
   if (
     panel.abierto &&
@@ -1666,8 +1537,6 @@ watch(() => form.value?.idSeccion, (valor, anterior) => {
 })
 
 // ───────────── Catálogos dependientes del formulario de horarios ─────────────
-// Secciones de Liceo del período elegido. Al editar se conserva la original
-// aunque ya no esté en el catálogo (por ejemplo, si cambió el filtro de nivel).
 const seccionesDelHorario = computed(() => {
   const periodo = Number(form.value?.periodoLectivo)
   const seleccionada = Number(form.value?.idSeccion)
@@ -1683,7 +1552,6 @@ const seccionesDelHorario = computed(() => {
 const seccionDelHorario = computed(() =>
   seccionesDelHorario.value.find((s) => s.id === Number(form.value?.idSeccion)),
 )
-// Las asignaturas dependen del grado de la sección y del período.
 const asignaturasDelHorario = computed(() => {
   const seccion = seccionDelHorario.value
   const actual = form.value?.asignaturaActual
@@ -1697,7 +1565,6 @@ const asignaturasDelHorario = computed(() => {
       Number(a.idGrado) === Number(seccion.idGrado),
   )
 })
-// Un docente solo puede programarse si está vinculado a la asignatura elegida.
 const docentesDelHorario = computed(() => {
   const asignatura = asignaturasDelHorario.value.find(
     (a) => a.id === Number(form.value?.idAsignatura),
@@ -1707,9 +1574,6 @@ const docentesDelHorario = computed(() => {
   if (actual && !docentes.some((d) => d.id === actual.id)) docentes.push(actual)
   return docentes
 })
-// Al cambiar uno de los selectores dependientes, se descartan las opciones que
-// ya no son válidas. Solo aplica al registrar: al editar se conserva lo que
-// traía el horario aunque el catálogo haya cambiado.
 watch(
   () => form.value?.periodoLectivo,
   (valor, anterior) => {
@@ -1758,11 +1622,6 @@ const validar = (t, f) => {
   if (t === 'representantes') {
     if (!f.primerNombre || !f.primerApellido) return 'El primer nombre y el primer apellido son obligatorios.'
     if (!f.telefono) return 'El número telefónico es obligatorio.'
-    // Con «Todos» el administrador debe decir para qué nivel registra al
-    // representante; con un nivel de filtro ya viene prefijado. Al editar no se
-    // pide porque el backend no guarda este campo.
-    // El alta rápida dentro del formulario de estudiantes no lo pide: el nivel
-    // ya se deduce del grado que se está registrando.
     if (!f.inline && panel.modo === 'crear' && !nivelFiltro.value && !f.nivel) {
       return 'Selecciona el nivel del estudiante que representará.'
     }
@@ -1799,8 +1658,6 @@ const validar = (t, f) => {
     if (panel.modo === 'crear' && !f.periodoLectivo) {
       return 'Selecciona el período lectivo.'
     }
-    // El duplicado se mide por grado + nombre + período. Se revisa sobre la
-    // caché completa (si ya se cargó) para no depender de la página visible.
     const todas = asignaturasApi.todos.length ? asignaturasApi.todos : datos.asignaturas
     const duplicada = todas.some(
       (x) =>
@@ -1847,8 +1704,7 @@ const validar = (t, f) => {
   }
   return ''
 }
-// Ajusta las vinculaciones docente↔asignatura con los endpoints dedicados del
-// backend. Solo se toca lo que cambió para no alterar vinculaciones ajenas.
+
 const sincronizarDocentesAsignatura = async (
   idAsignatura,
   seleccionados = [],
@@ -1879,7 +1735,6 @@ const guardar = async () => {
   const err = validar(t, f)
   if (err) { errorForm.value = err; return }
 
-  // Todas las pestañas están conectadas: crear/actualizar en el servidor y recargar.
   if (t === 'secciones' || t === 'docentes' || t === 'representantes' || t === 'estudiantes' || t === 'asignaturas' || t === 'horarios') {
     const creando = panel.modo === 'crear'
     const recurso =
@@ -1903,7 +1758,6 @@ const guardar = async () => {
           }
         : t === 'secciones'
         ? {
-            // Crear U, o A y B juntas, con titular distinto por sección.
             crear: () => crearFormatoSecciones({
               idGrado: f.idGrado,
               periodoLectivo: f.periodoLectivo,
@@ -1941,7 +1795,6 @@ const guardar = async () => {
 const confirmacion = ref(null)
 const confirmRef = ref(null)
 const pedirConfirmacion = (titulo, texto, boton, accion) => { confirmacion.value = { titulo, texto, boton, accion } }
-// La confirmación se abre con el foco en «Cancelar», la opción segura.
 watch(confirmacion, async (valor) => {
   if (!valor) return
   await nextTick()
@@ -1962,15 +1815,13 @@ const avisar = (msg) => {
 }
 
 const consecuencias = {
-  secciones: ' El servidor no permitirá darla de baja si tiene estudiantes o horarios activos.',
+  secciones: ' No se podrá dar de baja si tiene estudiantes asignados. Si solo tiene horarios, se pedirán confirmación antes de eliminarlos.',
   representantes: ' Solo se puede eliminar si no tiene estudiantes asignados.',
   asignaturas: ' El servidor no permitirá darla de baja si tiene horarios o docentes vinculados.',
   docentes: '',
   estudiantes: '',
   horarios: '',
 }
-// Si el grado está dividido, A y B se dan de baja juntas. El catálogo es la
-// fuente del formato; si está desactualizado se cae a la sección pulsada.
 const seccionesABorrar = (item) => {
   const delCatalogo = catalogos.secciones.filter(
     (s) => s.idGrado === item.idGrado && s.periodoLectivo === item.periodoLectivo,
@@ -1993,16 +1844,63 @@ const bajasSecciones = async (secciones, mensaje) => {
   }
 }
 
-// Reparación de estados inconsistentes (por ejemplo, A sin B).
-const reiniciarSecciones = (secciones) => {
+const detalleDependenciasSecciones = (items, campo, etiqueta) =>
+  items
+    .map(({ seccion, [campo]: total }) => `${seccion.letra}: ${total} ${etiqueta}`)
+    .join('; ')
+
+const solicitarBajaSecciones = async ({ secciones, titulo, textoBase, boton, mensajeOk }) => {
   if (!puedeGestionar.value) return
-  const letras = secciones.map((s) => s.letra).sort().join(' y ')
-  pedirConfirmacion(
-    'Dar de baja secciones',
-    `¿Dar de baja ${letras}? Quedarán sin secciones y podrás crear el formato correcto (U sola, o A y B juntas).`,
-    'Dar de baja',
-    () => bajasSecciones(secciones, 'Secciones dadas de baja.'),
-  )
+  const objetivo = secciones ?? []
+  if (!objetivo.length) return
+
+  try {
+    const { bloqueadasPorEstudiantes, conHorarios } =
+      await clasificarDependenciasSecciones(objetivo)
+
+    if (bloqueadasPorEstudiantes.length) {
+      const detalle = detalleDependenciasSecciones(
+        bloqueadasPorEstudiantes,
+        'estudiantes',
+        'estudiante(s)',
+      )
+      const msg = `No se puede dar de baja la sección (${detalle}). Traslada a los estudiantes antes de eliminarla.`
+      seccionesApi.error = msg
+      avisar(msg)
+      return
+    }
+
+    const letras = objetivo.map((s) => s.letra).sort().join(' y ')
+    let texto = textoBase(letras)
+    let tituloConfirmacion = titulo
+    let botonConfirmacion = boton
+
+    if (conHorarios.length) {
+      const detalle = detalleDependenciasSecciones(conHorarios, 'horarios', 'bloque(s) de horario')
+      texto = `${textoBase(letras)} Tiene horarios asignados (${detalle}). Si continúas, también se eliminarán esos horarios. Esta acción no se puede deshacer.`
+      tituloConfirmacion = 'Eliminar sección con horario asignado'
+      botonConfirmacion = 'Eliminar de todos modos'
+    }
+
+    pedirConfirmacion(tituloConfirmacion, texto, botonConfirmacion, () =>
+      bajasSecciones(objetivo, mensajeOk),
+    )
+  } catch (error) {
+    const msg = error?.message || 'No se pudo comprobar las dependencias de la sección.'
+    seccionesApi.error = msg
+    avisar(msg)
+  }
+}
+
+const reiniciarSecciones = (secciones) => {
+  solicitarBajaSecciones({
+    secciones,
+    titulo: 'Dar de baja secciones',
+    textoBase: (letras) =>
+      `¿Dar de baja ${letras}? Quedarán sin secciones y podrás crear el formato correcto (U sola, o A y B juntas).`,
+    boton: 'Dar de baja',
+    mensajeOk: 'Secciones dadas de baja.',
+  })
 }
 
 const eliminar = (item) => {
@@ -2011,18 +1909,18 @@ const eliminar = (item) => {
 
   if (t === 'secciones') {
     const objetivo = seccionesABorrar(item)
-    const letras = objetivo.map((s) => s.letra).sort().join(' y ')
-    pedirConfirmacion(
-      'Eliminar sección',
-      `¿Dar de baja ${objetivo.length > 1 ? 'las secciones' : 'la sección'} ${letras} de ${item.gradoNombre || 'ese grado'}? Esta acción no se puede deshacer.${objetivo.length > 1 ? ' Se darán de baja A y B juntas.' : ''} Antes se comprobará si tienen estudiantes u horarios.`,
-      'Eliminar',
-      () => bajasSecciones(objetivo, 'Registro eliminado.'),
-    )
+    solicitarBajaSecciones({
+      secciones: objetivo,
+      titulo: 'Eliminar sección',
+      textoBase: (letras) =>
+        `¿Dar de baja ${objetivo.length > 1 ? 'las secciones' : 'la sección'} ${letras} de ${item.gradoNombre || 'ese grado'}? Esta acción no se puede deshacer.${objetivo.length > 1 ? ' Se darán de baja A y B juntas.' : ''}`,
+      boton: 'Eliminar',
+      mensajeOk: 'Registro eliminado.',
+    })
     return
   }
 
   pedirConfirmacion(`Eliminar ${tabActual.value.singular}`, `¿Eliminar "${etiqueta(t, item)}"? Esta acción no se puede deshacer.${consecuencias[t]}`, 'Eliminar', async () => {
-    // Borrado real (soft delete en el servidor).
     if (t === 'docentes' || t === 'representantes' || t === 'estudiantes' || t === 'asignaturas' || t === 'horarios') {
       const recurso =
         t === 'docentes'
@@ -2039,7 +1937,6 @@ const eliminar = (item) => {
         avisar('Registro eliminado.')
         await recurso.recargar()
       } catch (error) {
-        // Se conserva el mensaje para que el usuario pueda reintentar.
         recurso.api.error = error?.message || `No se pudo eliminar el ${recurso.nombre}.`
         avisar(recurso.api.error)
       }
@@ -2048,406 +1945,843 @@ const eliminar = (item) => {
   })
 }
 
-// ───────────── Clases reutilizables ─────────────
-// card, inp, lbl, btnP, btnS, tag, nada, aviso2, btnPag y sinRes
-// viven en components/gestion-academica/estilos.js
+const focoAnillo =
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-focus'
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-[1320px] flex-col font-sans text-[#1b2a2f]">
+  <div
+    class="gestion-planilla relative -m-6 min-h-[calc(100%+3rem)] bg-canvas px-6 py-6 font-ui text-ink selection:bg-accent-soft selection:text-ink md:-m-8 md:min-h-[calc(100%+4rem)] md:px-8 md:py-8"
+  >
+    <div class="mx-auto w-full max-w-[1320px]">
+      <!-- Cabecera institucional + Contexto global (Nivel y Período) + Acciones -->
+      <header class="flex flex-wrap items-end justify-between gap-4">
+        <div class="min-w-0">
+          <p class="text-[12px] font-semibold uppercase tracking-[0.1em] text-ink-muted">
+            Gestión académica
+          </p>
+          <h1 class="mt-1 text-2xl font-semibold leading-tight tracking-[-0.01em] text-ink">
+            {{ tabActual?.label || 'Gestión académica' }}
+          </h1>
+          <p class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-ink-muted">
+            <span>
+              <span class="font-data tabular-nums text-ink-soft">
+                {{ resumen.cargando && !resumen.datos ? '…' : totalTab(tab) }}
+              </span>
+              {{ totalTab(tab) === 1 ? sustantivo.uno : sustantivo.varios }}
+            </span>
+            <span class="text-line" aria-hidden="true">·</span>
+            <span>
+              {{ tab === 'horarios' ? 'Liceo' : resumenFiltrosEstudiantes }}
+            </span>
+            <span class="text-line" aria-hidden="true">·</span>
+            <span v-if="periodoDeshabilitado">
+              Catálogo general (no depende del período)
+            </span>
+            <span v-else-if="periodoSeleccionado">
+              Período <span class="font-data tabular-nums text-ink-soft">{{ periodoSeleccionado }}</span>
+            </span>
+            <span v-else>Sin período seleccionado</span>
+          </p>
+        </div>
 
-    <div :class="[card, 'overflow-hidden']">
-      <!-- Pestañas (arriba, pegadas al inicio del componente) -->
-      <div role="tablist" aria-label="Secciones de gestión académica" class="flex gap-1 overflow-x-auto border-b border-[#d5dbe6] bg-[#f6f9fe] px-3 pt-2.5">
-        <button v-for="t in tabsVisibles" :id="'tab-' + t.id" :key="t.id" role="tab" type="button"
-                :aria-selected="tab === t.id" aria-controls="panel-gestion" :tabindex="tab === t.id ? 0 : -1"
-                @click="tab = t.id" @keydown="moverTab($event, t.id)"
-                :class="['flex min-h-11 items-center gap-2 whitespace-nowrap rounded-t-xl border-b-[3px] px-4 text-[15px] transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#233E47]',
-                         tab === t.id ? 'border-[#233E47] bg-white font-bold text-[#233E47]' : 'border-transparent font-semibold text-[#4a5a63] hover:text-[#233E47]']">
-          {{ t.label }}
-          <span :class="['rounded-full px-2 py-0.5 text-xs font-bold', tab === t.id ? 'bg-[#ccd5ae] text-[#233E47]' : 'bg-[#e4e7ee] text-[#4a5a63]']">{{ resumen.cargando && !resumen.datos ? '…' : totalTab(t.id) }}</span>
+        <!-- Selectores contextuales globales + Botones de acción -->
+        <div class="flex flex-wrap items-end gap-2.5">
+          <div v-if="esAdministrador" class="min-w-[144px]">
+            <label
+              for="nivel-filtro"
+              class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted"
+            >
+              Nivel
+            </label>
+            <div class="relative">
+              <select
+                id="nivel-filtro"
+                :value="tab === 'horarios' ? 'LICEO' : nivelFiltro"
+                :disabled="tab === 'horarios'"
+                :title="tab === 'horarios' ? 'Los horarios son exclusivos de Liceo.' : undefined"
+                class="appearance-none pr-9"
+                :class="inp"
+                @change="nivelFiltro = $event.target.value"
+              >
+                <option value="">Todos</option>
+                <option value="LICEO">Liceo</option>
+                <option value="ESCUELA">Escuela</option>
+              </select>
+              <ChevronDownIcon
+                class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                aria-hidden="true"
+              />
+            </div>
+          </div>
+
+          <div class="min-w-[164px]">
+            <label
+              for="periodo-filtro"
+              class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted"
+            >
+              Período lectivo
+            </label>
+            <div class="relative">
+              <select
+                id="periodo-filtro"
+                v-model.number="periodoSeleccionado"
+                :disabled="periodoDeshabilitado || !catalogos.periodos.length"
+                :title="
+                  periodoDeshabilitado
+                    ? 'Docentes y representantes son catálogos generales y no dependen del período lectivo.'
+                    : undefined
+                "
+                class="appearance-none pr-9 font-data tabular-nums"
+                :class="inp"
+              >
+                <option v-if="!catalogos.periodos.length" value="">Sin períodos</option>
+                <option v-for="p in catalogos.periodos" :key="p.id ?? p.anio" :value="p.anio">
+                  {{ p.anio }}{{ p.activo ? ' · activo' : '' }}{{ p.cerrado ? ' · cerrado' : '' }}
+                </option>
+              </select>
+              <ChevronDownIcon
+                class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                aria-hidden="true"
+              />
+            </div>
+          </div>
+
+          <button
+            v-if="exportacionTab"
+            type="button"
+            :title="!nivelExportacion ? 'Elige Liceo o Escuela en el selector de nivel para exportar.' : exportacionTab.ayuda"
+            :class="btnS"
+            :disabled="!nivelExportacion || exportandoListado"
+            @click="exportarListadoDeTab"
+          >
+            <ArrowDownTrayIcon class="h-[18px] w-[18px]" aria-hidden="true" />
+            <span>{{ exportandoListado ? 'Exportando…' : exportacionTab.etiqueta }}</span>
+          </button>
+
+          <button
+            v-if="tab === 'horarios'"
+            type="button"
+            :class="btnS"
+            :disabled="!seccionGrilla || exportandoHorario"
+            @click="exportarHorario"
+          >
+            <ArrowDownTrayIcon class="h-[18px] w-[18px]" aria-hidden="true" />
+            <span>{{ exportandoHorario ? 'Exportando…' : 'Exportar PDF' }}</span>
+          </button>
+
+          <button
+            v-if="puedeGestionar && tab !== 'horarios'"
+            type="button"
+            :class="btnP"
+            @click="abrirNuevo"
+          >
+            <PlusIcon class="h-[18px] w-[18px]" aria-hidden="true" />
+            <span>{{ tabActual.nuevo }}</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Pestañas de entidad (subrayado limpio alineado con ReportesView) -->
+      <nav
+        role="tablist"
+        aria-label="Secciones de gestión académica"
+        class="mt-5 flex items-center gap-6 overflow-x-auto border-b border-line"
+      >
+        <button
+          v-for="t in tabsVisibles"
+          :id="'tab-' + t.id"
+          :key="t.id"
+          role="tab"
+          type="button"
+          :aria-selected="tab === t.id ? 'true' : 'false'"
+          aria-controls="panel-gestion"
+          :tabindex="tab === t.id ? 0 : -1"
+          class="inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-1 text-[14px] transition-colors"
+          :class="[
+            focoAnillo,
+            tab === t.id
+              ? 'border-accent font-semibold text-accent'
+              : 'border-transparent font-medium text-ink-muted hover:text-ink',
+          ]"
+          @click="tab = t.id"
+          @keydown="moverTab($event, t.id)"
+        >
+          <span>{{ t.label }}</span>
+          <span
+            class="rounded-tag px-1.5 py-0.5 font-data text-[12px] font-medium tabular-nums"
+            :class="
+              tab === t.id
+                ? 'bg-accent-soft text-accent'
+                : 'bg-surface-head text-ink-soft'
+            "
+          >
+            {{ resumen.cargando && !resumen.datos ? '…' : totalTab(t.id) }}
+          </span>
+        </button>
+      </nav>
+
+      <!-- Error global de resumen -->
+      <div
+        v-if="resumen.error"
+        role="alert"
+        class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-r-tag border-l-[3px] border-error bg-error-soft px-4 py-3 text-[14px] text-error"
+      >
+        <p><span class="font-semibold">Error de carga.</span> {{ resumen.error }}</p>
+        <button
+          type="button"
+          class="text-[13px] font-semibold underline underline-offset-2"
+          @click="cargarResumen"
+        >
+          Reintentar
         </button>
       </div>
 
-      <p v-if="resumen.error" role="alert" class="border-b border-[#fbd5d2] bg-[#fff5f4] px-5 py-2 text-sm font-semibold text-[#8a1c14]">
-        {{ resumen.error }}
-        <button type="button" class="ml-2 font-bold underline" @click="cargarResumen">Reintentar</button>
-      </p>
+      <!-- Superficie principal de trabajo -->
+      <section
+        id="panel-gestion"
+        role="tabpanel"
+        :aria-labelledby="'tab-' + tab"
+        :class="[card, 'mt-5 overflow-hidden']"
+      >
+        <!-- Barra de filtros local (despejada gracias a la cabecera contextual) -->
+        <div class="p-4 md:p-5">
+          <div
+            v-if="tab !== 'horarios'"
+            class="grid grid-cols-1 gap-3"
+            :class="
+              tab === 'estudiantes'
+                ? 'md:grid-cols-[minmax(240px,1.5fr)_190px_220px_auto]'
+                : 'sm:grid-cols-[minmax(260px,1fr)_auto]'
+            "
+          >
+            <div class="min-w-0">
+              <label
+                for="busq"
+                class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+              >
+                Buscar {{ tabActual.label.toLowerCase() }}
+              </label>
+              <div class="relative">
+                <MagnifyingGlassIcon
+                  class="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  id="busq"
+                  v-model="busq[tab]"
+                  type="search"
+                  autocomplete="off"
+                  spellcheck="false"
+                  :placeholder="placeholders[tab]"
+                  class="pl-9 pr-10 [&::-webkit-search-cancel-button]:appearance-none"
+                  :class="inp"
+                />
+                <button
+                  v-if="busq[tab]"
+                  type="button"
+                  class="absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-tag text-ink-muted transition-colors hover:bg-surface-inset hover:text-ink"
+                  :class="focoAnillo"
+                  aria-label="Limpiar búsqueda"
+                  @click="busq[tab] = ''"
+                >
+                  <XMarkIcon class="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
 
-      <div id="panel-gestion" role="tabpanel" :aria-labelledby="'tab-' + tab" class="flex flex-col gap-5 p-5 md:p-6">
+            <div v-if="tab === 'estudiantes'" class="min-w-0">
+              <label
+                for="filtro-anio"
+                class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+              >
+                Año / grado
+              </label>
+              <div class="relative">
+                <select
+                  id="filtro-anio"
+                  v-model.number="filtroAnio"
+                  class="appearance-none pr-9"
+                  :class="inp"
+                >
+                  <option value="">Todos los años</option>
+                  <option v-for="g in gradosFiltro" :key="g.id" :value="g.id">
+                    {{ g.nombre }}
+                  </option>
+                </select>
+                <ChevronDownIcon
+                  class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
 
-        <!-- Barra: buscador + nivel + período + sección + acción -->
-        <div class="flex flex-wrap items-center gap-3">
-          <div v-if="tab !== 'horarios'" class="relative min-w-[220px] flex-1">
-            <label for="busq" class="sr-only">Buscar</label>
-            <svg aria-hidden="true" class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5b6a72]" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-            <input id="busq" v-model="busq[tab]" type="search" :placeholder="placeholders[tab]" :class="[inp, '!pl-10']">
+            <div v-if="tab === 'estudiantes'" class="min-w-0">
+              <label
+                for="filtro-seccion"
+                class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+              >
+                Sección
+              </label>
+              <div class="relative">
+                <select
+                  id="filtro-seccion"
+                  v-model.number="filtroSeccion"
+                  class="appearance-none pr-9"
+                  :class="inp"
+                >
+                  <option value="">Todas las secciones</option>
+                  <option v-for="s in seccionesFiltro" :key="s.id" :value="s.id">
+                    {{ etiquetaSeccionGrilla(s) }}
+                  </option>
+                </select>
+                <ChevronDownIcon
+                  class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
+
+            <div v-if="hayFiltrosTab" class="flex items-end">
+              <button
+                type="button"
+                class="inline-flex h-10 items-center rounded-tag px-2.5 text-[12px] font-semibold text-accent underline-offset-2 transition-colors hover:bg-accent-soft hover:underline"
+                :class="focoAnillo"
+                @click="limpiarFiltrosTab"
+              >
+                Limpiar filtros
+              </button>
+            </div>
           </div>
-          <div v-if="apiTab && esAdministrador && tab !== 'horarios'" class="flex items-center gap-2">
-            <label for="nivel-filtro" class="whitespace-nowrap text-sm font-semibold text-[#233E47]">Nivel</label>
-            <select id="nivel-filtro" v-model="nivelFiltro" :class="[inp, '!h-10 !w-auto']">
-              <option value="">Todos</option>
-              <option value="LICEO">Liceo</option>
-              <option value="ESCUELA">Escuela</option>
-            </select>
+
+          <!-- Selector de sección exclusivo para la grilla semanal de Horarios -->
+          <div
+            v-else
+            class="flex flex-wrap items-end justify-between gap-4"
+          >
+            <div class="w-full max-w-[360px]">
+              <label
+                for="seccion-grilla"
+                class="mb-1.5 block text-[12px] font-semibold tracking-[0.04em] text-ink-soft"
+              >
+                Sección de Liceo
+              </label>
+              <div class="relative">
+                <select
+                  id="seccion-grilla"
+                  :value="seccionGrilla?.id ?? ''"
+                  class="appearance-none pr-9"
+                  :class="inp"
+                  @change="elegirSeccionGrilla($event.target.value)"
+                >
+                  <option value="">Elige una sección…</option>
+                  <option v-for="s in seccionesGrilla" :key="s.id" :value="s.id">
+                    {{ etiquetaSeccionGrilla(s) }}
+                  </option>
+                </select>
+                <ChevronDownIcon
+                  class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
+
+            <p class="text-[12px] text-ink-muted">
+              Horario semanal por bloques académicos · exclusivo de Liceo.
+            </p>
           </div>
-          <div v-if="tab === 'estudiantes'" class="flex items-center gap-2">
-            <label for="filtro-anio" class="whitespace-nowrap text-sm font-semibold text-[#233E47]">Año</label>
-            <select id="filtro-anio" v-model.number="filtroAnio" :class="[inp, '!h-10 !w-auto']">
-              <option value="">Todos</option>
-              <option v-for="g in gradosFiltro" :key="g.id" :value="g.id">{{ g.nombre }}</option>
-            </select>
-          </div>
-          <div v-if="tab === 'estudiantes'" class="flex items-center gap-2">
-            <label for="filtro-seccion" class="whitespace-nowrap text-sm font-semibold text-[#233E47]">Sección</label>
-            <select id="filtro-seccion" v-model.number="filtroSeccion" :class="[inp, '!h-10 !w-auto']">
-              <option value="">Todas</option>
-              <option v-for="s in seccionesFiltro" :key="s.id" :value="s.id">{{ etiquetaSeccionGrilla(s) }}</option>
-            </select>
-          </div>
-          <div v-if="tab === 'secciones' || tab === 'asignaturas' || tab === 'horarios' || tab === 'estudiantes'" class="flex items-center gap-2">
-            <label for="periodo-filtro" class="whitespace-nowrap text-sm font-semibold text-[#233E47]">Período</label>
-            <select id="periodo-filtro" v-model.number="periodoSeleccionado" :class="[inp, '!h-10 !w-auto']">
-              <option v-for="p in catalogos.periodos" :key="p.id ?? p.anio" :value="p.anio">
-                {{ p.anio }}{{ p.activo ? ' · activo' : '' }}{{ p.cerrado ? ' · cerrado' : '' }}
-              </option>
-            </select>
-          </div>
-          <div v-if="tab === 'horarios'" class="flex items-center gap-2">
-            <label for="seccion-grilla" class="whitespace-nowrap text-sm font-semibold text-[#233E47]">Sección</label>
-            <select id="seccion-grilla" :value="seccionGrilla?.id ?? ''" :class="[inp, '!h-10 !w-auto']" @change="elegirSeccionGrilla($event.target.value)">
-              <option value="">Elige una sección…</option>
-              <option v-for="s in seccionesGrilla" :key="s.id" :value="s.id">{{ etiquetaSeccionGrilla(s) }}</option>
-            </select>
-          </div>
-          <div v-if="tab === 'docentes'" class="flex items-center gap-2">
-            <label for="tam-doc" class="whitespace-nowrap text-sm font-semibold text-[#233E47]">Por página</label>
-            <select id="tam-doc" v-model.number="docentesApi.size" :class="[inp, '!h-10 !w-auto']">
-              <option :value="10">10</option>
-              <option :value="25">25</option>
-              <option :value="50">50</option>
-              <option :value="100">100</option>
-            </select>
-          </div>
-          <div v-else-if="tab === 'representantes'" class="flex items-center gap-2">
-            <label for="tam-rep" class="whitespace-nowrap text-sm font-semibold text-[#233E47]">Por página</label>
-            <select id="tam-rep" v-model.number="representantesApi.size" :class="[inp, '!h-10 !w-auto']">
-              <option :value="10">10</option>
-              <option :value="25">25</option>
-              <option :value="50">50</option>
-              <option :value="100">100</option>
-            </select>
-          </div>
-          <div v-else-if="tab === 'estudiantes'" class="flex items-center gap-2">
-            <label for="tam-est" class="whitespace-nowrap text-sm font-semibold text-[#233E47]">Por página</label>
-            <select id="tam-est" v-model.number="estudiantesApi.size" :class="[inp, '!h-10 !w-auto']">
-              <option :value="10">10</option>
-              <option :value="25">25</option>
-              <option :value="50">50</option>
-              <option :value="100">100</option>
-            </select>
-          </div>
-          <div v-else-if="tab === 'asignaturas'" class="flex items-center gap-2">
-            <label for="tam-asig" class="whitespace-nowrap text-sm font-semibold text-[#233E47]">Por página</label>
-            <select id="tam-asig" v-model.number="asignaturasApi.size" :class="[inp, '!h-10 !w-auto']">
-              <option :value="10">10</option>
-              <option :value="25">25</option>
-              <option :value="50">50</option>
-              <option :value="100">100</option>
-            </select>
-          </div>
-          <button v-if="exportacionTab" type="button"
-                  :title="!nivelExportacion ? 'Elige Liceo o Escuela en el filtro de nivel para exportar.' : exportacionTab.ayuda"
-                  :class="[btnS, 'disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white']"
-                  :disabled="!nivelExportacion || exportandoListado" @click="exportarListadoDeTab">
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3"/></svg>
-            {{ exportandoListado ? 'Exportando…' : exportacionTab.etiqueta }}
-          </button>
-          <button v-if="tab === 'horarios'" type="button"
-                  :class="[btnS, 'disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white']"
-                  :disabled="!seccionGrilla || exportandoHorario" @click="exportarHorario">
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3"/></svg>
-            {{ exportandoHorario ? 'Exportando…' : 'Exportar horario' }}
-          </button>
-          <button v-if="puedeGestionar && tab !== 'horarios'" type="button" :class="btnP" @click="abrirNuevo">
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-            {{ tabActual.nuevo }}
-          </button>
         </div>
 
-        <!-- Resumen del filtro y del total -->
-        <p v-if="apiTab && tab !== 'horarios' && !(apiTab.error && !apiTab.cargado)" class="-mt-1 text-sm text-[#4a5a63]">
-          <span v-if="buscandoTab">Buscando en la lista completa…</span>
-          <span v-else-if="filtrando"><b class="text-[#233E47]">{{ totalFiltrado }}</b> coincidencia(s) de <b class="text-[#233E47]">{{ apiTab.total }}</b> {{ apiTab.total === 1 ? sustantivo.uno : sustantivo.varios }}</span>
-          <span v-else><b class="text-[#233E47]">{{ apiTab.total }}</b> {{ apiTab.total === 1 ? sustantivo.uno : sustantivo.varios }} en {{ resumenFiltrosEstudiantes }}</span>
-        </p>
+        <!-- Franja de conteo, notas de alcance y selector único de filas por página -->
+        <div
+          v-if="tab !== 'horarios'"
+          class="flex flex-wrap items-center justify-between gap-2 border-y border-line-soft bg-surface-inset px-4 py-2 md:px-5"
+        >
+          <p class="text-[13px] text-ink-muted" role="status" aria-live="polite">
+            <span v-if="buscandoTab" class="font-medium text-ink">
+              Buscando en la lista completa…
+            </span>
+            <span v-else-if="cargandoTab && !datos[tab].length" class="font-medium text-ink">
+              Cargando {{ tabActual.label.toLowerCase() }}…
+            </span>
+            <span v-else-if="filtrando">
+              <span class="font-data font-semibold tabular-nums text-ink">{{ totalFiltrado }}</span>
+              {{ totalFiltrado === 1 ? 'coincidencia' : 'coincidencias' }} de
+              <span class="font-data tabular-nums text-ink-soft">{{ apiTab?.total ?? 0 }}</span>
+              {{ (apiTab?.total ?? 0) === 1 ? sustantivo.uno : sustantivo.varios }}
+            </span>
+            <span v-else-if="totalFiltrado">
+              Mostrando
+              <span class="font-data tabular-nums text-ink-soft">{{ desde }}–{{ hasta }}</span>
+              de
+              <span class="font-data tabular-nums text-ink-soft">{{ totalFiltrado }}</span>
+              {{ totalFiltrado === 1 ? sustantivo.uno : sustantivo.varios }}
+              <template v-if="tab === 'representantes' && nivelConsulta">
+                · con estudiantes activos en {{ alcanceNivel }}
+              </template>
+            </span>
+            <span v-else>Sin registros</span>
+          </p>
 
-        <!-- El nivel de un representante se deduce de sus estudiantes -->
-        <p v-if="tab === 'representantes' && nivelConsulta" class="-mt-3 text-xs text-[#5b6a72]">
-          Solo aparecen representantes con estudiantes activos en {{ alcanceNivel }}.
-        </p>
+          <label
+            v-if="apiTab && tab !== 'secciones'"
+            class="flex items-center gap-2 text-[12px] text-ink-muted"
+          >
+            Filas por página
+            <span class="relative inline-flex">
+              <select
+                v-model.number="apiTab.size"
+                class="h-10 appearance-none rounded-tag border border-line-field bg-surface pl-2.5 pr-8 font-data text-[13px] tabular-nums text-ink transition-colors focus:border-accent-focus focus:outline-none focus:ring-2 focus:ring-accent-focus"
+              >
+                <option :value="10">10</option>
+                <option :value="25">25</option>
+                <option :value="50">50</option>
+                <option :value="100">100</option>
+              </select>
+              <ChevronDownIcon
+                class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                aria-hidden="true"
+              />
+            </span>
+          </label>
+        </div>
 
-        <!-- Error de carga -->
-        <p v-if="apiTab && apiTab.error && tab !== 'horarios'" role="alert" class="rounded-xl bg-[#fbd5d2] px-4 py-3 text-sm font-semibold text-[#8a1c14]">
-          {{ apiTab.error }}
-          <button type="button" class="ml-2 font-bold underline" @click="recargarTab">Reintentar</button>
-        </p>
+        <!-- Error de carga de la pestaña -->
+        <div
+          v-if="apiTab && apiTab.error && tab !== 'horarios'"
+          role="alert"
+          class="m-4 flex flex-wrap items-center justify-between gap-3 rounded-r-tag border-l-[3px] border-error bg-error-soft px-4 py-3 text-[14px] text-error md:m-5"
+        >
+          <p><span class="font-semibold">Error de carga.</span> {{ apiTab.error }}</p>
+          <button
+            type="button"
+            class="text-[13px] font-semibold underline underline-offset-2"
+            @click="recargarTab"
+          >
+            Reintentar
+          </button>
+        </div>
 
         <!-- Cargando la primera página -->
-        <p v-if="apiTab && apiTab.loading && !datos[tab].length && tab !== 'horarios'" :class="sinRes">Cargando {{ tabActual.label.toLowerCase() }}…</p>
-
-        <!-- En Secciones se muestra la matriz aunque esté vacía: las celdas
-             "+ Crear" son el punto de entrada para registrar la primera. -->
-        <p v-if="tab === 'secciones' && !datos.secciones.length && !apiTab.loading && !apiTab.cargandoTodos && !apiTab.error && !filtrando" :class="aviso2">
-          {{ puedeGestionar ? 'Aún no hay secciones. Usa las celdas «+ Crear» del grado que corresponda.' : 'Aún no hay secciones registradas para tu nivel.' }}
+        <p
+          v-if="apiTab && apiTab.loading && !datos[tab].length && tab !== 'horarios'"
+          :class="sinRes"
+        >
+          Cargando {{ tabActual.label.toLowerCase() }}…
         </p>
 
-        <!-- Estado vacío general (aún no hay ningún dato) -->
-        <div v-if="tab !== 'secciones' && tab !== 'horarios' && !listaTab.length && !(apiTab && (apiTab.loading || apiTab.cargandoTodos || apiTab.error))" class="flex flex-col items-center gap-2 rounded-xl border border-dashed border-[#91a5c9] bg-[#f6f9fe] px-4 py-14 text-center">
-          <svg aria-hidden="true" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#91a5c9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M7 9.5V15c0 1.5 2.2 3 5 3s5-1.5 5-3V9.5"/></svg>
-          <p class="text-lg font-bold text-[#233E47]">{{ vacioTitulo }}</p>
-          <p class="max-w-md text-sm text-[#4a5a63]">{{ vacioTexto }}</p>
-          <button v-if="puedeGestionar" type="button" :class="[btnS, 'mt-2']" @click="abrirNuevo">{{ vacios[tab].boton }}</button>
+        <!-- Aviso en Secciones cuando aún no hay ninguna registrada -->
+        <div
+          v-if="tab === 'secciones' && !datos.secciones.length && !apiTab.loading && !apiTab.cargandoTodos && !apiTab.error && !filtrando"
+          class="px-4 pt-4 md:px-5"
+        >
+          <p :class="aviso2">
+            {{
+              puedeGestionar
+                ? 'Aún no hay secciones registradas en este período. Usa las acciones de cada grado para crear la sección única (U) o dividida (A y B).'
+                : 'Aún no hay secciones registradas para tu nivel.'
+            }}
+          </p>
         </div>
 
-        <!-- Vista principal y única de Horarios: grilla semanal por sección -->
-        <HorarioGrilla
-          v-if="tab === 'horarios'"
-          :seccion="seccionGrilla"
-          :hay-secciones="seccionesGrilla.length > 0"
-          :bloques="bloquesGrilla.items"
-          :horarios="semanaGrilla.items"
-          :cargando="semanaGrilla.cargando"
-          :cargando-bloques="bloquesGrilla.cargando"
-          :cargando-secciones="seccionesGrillaCargando"
-          :error="semanaGrilla.error"
-          :error-bloques="bloquesGrilla.error"
-          :error-secciones="seccionesGrillaError"
-          :puede-gestionar="puedeGestionar"
-          @crear="crearHorarioEn"
-          @editar="abrirEditar"
-          @eliminar="eliminar"
-          @reintentar="recargarGrilla"
-          @ir-secciones="tab = 'secciones'"
-        />
+        <!-- Estado vacío general -->
+        <div
+          v-if="tab !== 'secciones' && tab !== 'horarios' && !listaTab.length && !(apiTab && (apiTab.loading || apiTab.cargandoTodos || apiTab.error))"
+          class="px-4 py-14"
+        >
+          <div class="mx-auto max-w-[480px] text-center">
+            <p class="text-[15px] font-semibold text-ink">{{ vacioTitulo }}</p>
+            <p class="mt-1 text-[13px] leading-5 text-ink-muted">{{ vacioTexto }}</p>
+            <button
+              v-if="puedeGestionar"
+              type="button"
+              :class="[btnP, 'mt-4']"
+              @click="abrirNuevo"
+            >
+              <PlusIcon class="h-[18px] w-[18px]" aria-hidden="true" />
+              <span>{{ vacios[tab].boton }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Vista principal de Horarios: grilla semanal por sección -->
+        <div v-if="tab === 'horarios'" class="border-t border-line-soft p-4 md:p-5">
+          <HorarioGrilla
+            :seccion="seccionGrilla"
+            :hay-secciones="seccionesGrilla.length > 0"
+            :bloques="bloquesGrilla.items"
+            :horarios="semanaGrilla.items"
+            :cargando="semanaGrilla.cargando"
+            :cargando-bloques="bloquesGrilla.cargando"
+            :cargando-secciones="seccionesGrillaCargando"
+            :error="semanaGrilla.error"
+            :error-bloques="bloquesGrilla.error"
+            :error-secciones="seccionesGrillaError"
+            :puede-gestionar="puedeGestionar"
+            @crear="crearHorarioEn"
+            @editar="abrirEditar"
+            @eliminar="eliminar"
+            @reintentar="recargarGrilla"
+            @ir-secciones="tab = 'secciones'"
+          />
+        </div>
 
         <template v-else-if="listaTab.length || tab === 'secciones'">
+          <div :class="tab === 'secciones' ? 'p-4 md:p-5' : ''">
+            <SeccionesTabla
+              v-if="tab === 'secciones'"
+              :filas="filasPagina"
+              :catalogo="catalogos.secciones"
+              :grados="catalogos.grados"
+              :periodo="periodoSeleccionado"
+              :buscando="buscandoTab"
+              :cargando="apiTab.cargandoTodos"
+              :filtrando="filtrando"
+              :puede-gestionar="puedeGestionar"
+              @editar="abrirEditar"
+              @eliminar="eliminar"
+              @crear="crearSeccionEn"
+              @ver-horario="verHorario"
+              @reiniciar="reiniciarSecciones"
+            />
 
-          <!-- Cada pestaña vive en su propio componente -->
-          <SeccionesTabla
-            v-if="tab === 'secciones'"
-            :filas="filasPagina"
-            :catalogo="catalogos.secciones"
-            :grados="catalogos.grados"
-            :periodo="periodoSeleccionado"
-            :buscando="buscandoTab"
-            :cargando="apiTab.cargandoTodos"
-            :filtrando="filtrando"
-            :puede-gestionar="puedeGestionar"
-            @editar="abrirEditar"
-            @eliminar="eliminar"
-            @crear="crearSeccionEn"
-            @ver-horario="verHorario"
-            @reiniciar="reiniciarSecciones"
-          />
+            <RepresentantesTabla
+              v-else-if="tab === 'representantes'"
+              :filas="filasPagina"
+              :estudiantes="estudiantesReps.items"
+              :cargando-estudiantes="estudiantesReps.cargando"
+              :buscando="buscandoTab"
+              :cargando="apiTab.cargandoTodos"
+              :filtrando="filtrando"
+              :puede-gestionar="puedeGestionar"
+              @editar="abrirEditar"
+              @eliminar="eliminar"
+            />
 
-          <RepresentantesTabla
-            v-else-if="tab === 'representantes'"
-            :filas="filasPagina"
-            :estudiantes="estudiantesReps.items"
-            :cargando-estudiantes="estudiantesReps.cargando"
-            :buscando="buscandoTab"
-            :cargando="apiTab.cargandoTodos"
-            :filtrando="filtrando"
-            :puede-gestionar="puedeGestionar"
-            @editar="abrirEditar"
-            @eliminar="eliminar"
-          />
+            <EstudiantesTabla
+              v-else-if="tab === 'estudiantes'"
+              :filas="filasPagina"
+              :buscando="buscandoTab"
+              :cargando="apiTab.cargandoTodos"
+              :filtrando="filtrando"
+              :puede-gestionar="puedeGestionar"
+              @editar="abrirEditar"
+              @eliminar="eliminar"
+            />
 
-          <EstudiantesTabla
-            v-else-if="tab === 'estudiantes'"
-            :filas="filasPagina"
-            :buscando="buscandoTab"
-            :cargando="apiTab.cargandoTodos"
-            :filtrando="filtrando"
-            :puede-gestionar="puedeGestionar"
-            @editar="abrirEditar"
-            @eliminar="eliminar"
-          />
+            <AsignaturasTabla
+              v-else-if="tab === 'asignaturas'"
+              :filas="filasPagina"
+              :buscando="buscandoTab"
+              :cargando="apiTab.cargandoTodos"
+              :filtrando="filtrando"
+              :puede-gestionar="puedeGestionar"
+              @editar="abrirEditar"
+              @eliminar="eliminar"
+            />
 
-          <AsignaturasTabla
-            v-else-if="tab === 'asignaturas'"
-            :filas="filasPagina"
-            :buscando="buscandoTab"
-            :cargando="apiTab.cargandoTodos"
-            :filtrando="filtrando"
-            :puede-gestionar="puedeGestionar"
-            @editar="abrirEditar"
-            @eliminar="eliminar"
-          />
-
-          <DocentesTabla
-            v-else-if="tab === 'docentes'"
-            :filas="filasPagina"
-            :buscando="buscandoTab"
-            :cargando="apiTab.cargandoTodos"
-            :filtrando="filtrando"
-            :puede-gestionar="puedeGestionar"
-            @editar="abrirEditar"
-            @eliminar="eliminar"
-          />
+            <DocentesTabla
+              v-else-if="tab === 'docentes'"
+              :filas="filasPagina"
+              :buscando="buscandoTab"
+              :cargando="apiTab.cargandoTodos"
+              :filtrando="filtrando"
+              :puede-gestionar="puedeGestionar"
+              @editar="abrirEditar"
+              @eliminar="eliminar"
+            />
+          </div>
 
           <!-- Paginación -->
-          <nav v-if="totalFiltrado > 0" aria-label="Paginación" class="flex flex-wrap items-center justify-between gap-3">
-            <p class="text-sm text-[#4a5a63]">
-              Mostrando <b class="text-[#233E47]">{{ desde }}–{{ hasta }}</b> de <b class="text-[#233E47]">{{ totalFiltrado }}</b>
-              {{ filtrando ? 'coincidencias' : 'registros' }}
-              <span v-if="cargandoTab" class="ml-2 italic text-[#5b6a72]">actualizando…</span>
+          <footer
+            v-if="totalFiltrado > 0 && tab !== 'secciones'"
+            class="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft px-4 py-3 md:px-5"
+          >
+            <p class="font-data text-[12px] tabular-nums text-ink-muted">
+              Página {{ pg }} de {{ totalPaginas }}
+              <span v-if="cargandoTab" class="ml-2 text-ink-soft">· actualizando…</span>
             </p>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="mr-1 whitespace-nowrap text-sm text-[#4a5a63]">Página <b class="text-[#233E47]">{{ pg }}</b> de <b class="text-[#233E47]">{{ totalPaginas }}</b></span>
-              <button type="button" :class="btnPag" :disabled="pg === 1 || cargandoTab" aria-label="Primera página" @click="irPagina(1)">«</button>
-              <button type="button" :class="btnPag" :disabled="pg === 1 || cargandoTab" aria-label="Página anterior" @click="irPagina(pg - 1)">← Anterior</button>
+
+            <nav class="flex items-center gap-1" aria-label="Paginación">
+              <button
+                type="button"
+                class="w-10 px-0"
+                :class="btnPag"
+                :disabled="pg === 1 || cargandoTab"
+                aria-label="Página anterior"
+                @click="irPagina(pg - 1)"
+              >
+                <ChevronLeftIcon class="h-4 w-4" aria-hidden="true" />
+              </button>
+
               <template v-for="(b, i) in botonesPagina" :key="i">
-                <span v-if="b === '…'" class="px-1 text-[#5b6a72]" aria-hidden="true">…</span>
-                <button v-else type="button" :aria-current="b === pg ? 'page' : null" :aria-label="'Página ' + b"
-                        :class="[btnPag, b === pg ? '!border-[#233E47] !bg-[#233E47] !text-white' : '']" @click="irPagina(b)">{{ b }}</button>
+                <span
+                  v-if="b === '…'"
+                  class="hidden h-10 w-6 items-center justify-center text-[12px] text-ink-muted sm:inline-flex"
+                  aria-hidden="true"
+                >
+                  …
+                </span>
+                <button
+                  v-else
+                  type="button"
+                  :aria-current="b === pg ? 'page' : undefined"
+                  :aria-label="'Página ' + b"
+                  class="hidden sm:inline-flex"
+                  :class="[
+                    btnPag,
+                    b === pg
+                      ? '!border-shell !bg-shell font-semibold !text-surface'
+                      : '',
+                  ]"
+                  @click="irPagina(b)"
+                >
+                  {{ b }}
+                </button>
               </template>
-              <button type="button" :class="btnPag" :disabled="pg === totalPaginas || cargandoTab" aria-label="Página siguiente" @click="irPagina(pg + 1)">Siguiente →</button>
-              <button type="button" :class="btnPag" :disabled="pg === totalPaginas || cargandoTab" aria-label="Última página" @click="irPagina(totalPaginas)">»</button>
-            </div>
-          </nav>
+
+              <button
+                type="button"
+                class="w-10 px-0"
+                :class="btnPag"
+                :disabled="pg === totalPaginas || cargandoTab"
+                aria-label="Página siguiente"
+                @click="irPagina(pg + 1)"
+              >
+                <ChevronRightIcon class="h-4 w-4" aria-hidden="true" />
+              </button>
+            </nav>
+          </footer>
         </template>
-      </div>
+      </section>
     </div>
 
     <!-- ═══════════ Panel lateral, confirmación y aviso ═══════════ -->
     <Teleport to="body">
-      <Transition enter-active-class="transition-opacity duration-200" enter-from-class="opacity-0" leave-active-class="transition-opacity duration-150" leave-to-class="opacity-0">
-        <div v-if="panel.abierto" class="fixed inset-0 z-40 bg-[#0f1f24]/50" aria-hidden="true" @click="cerrarPanel"></div>
+      <Transition
+        enter-active-class="transition-opacity duration-200"
+        enter-from-class="opacity-0"
+        leave-active-class="transition-opacity duration-150"
+        leave-to-class="opacity-0"
+      >
+        <div
+          v-if="panel.abierto"
+          class="fixed inset-0 z-40 bg-ink/50"
+          aria-hidden="true"
+          @click="cerrarPanel"
+        ></div>
       </Transition>
-      <Transition enter-active-class="transition-transform duration-300 ease-out" enter-from-class="translate-x-full" leave-active-class="transition-transform duration-200 ease-in" leave-to-class="translate-x-full">
-        <aside v-if="panel.abierto" ref="panelRef" role="dialog" aria-modal="true" tabindex="-1" :aria-label="tituloPanel" @keydown.esc="cerrarPanel"
-               class="fixed inset-y-0 right-0 z-50 flex w-full flex-col bg-white font-sans text-[#1b2a2f] shadow-2xl sm:max-w-[480px]">
-          <header class="flex items-center justify-between border-b border-[#d5dbe6] bg-[#f6f9fe] px-6 py-4">
-            <h2 class="text-lg font-bold text-[#233E47]">{{ tituloPanel }}</h2>
-            <button type="button" aria-label="Cerrar panel" class="grid h-10 w-10 place-items-center rounded-lg text-[#233E47] hover:bg-[#e4ecf8]" @click="cerrarPanel">
-              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+
+      <Transition
+        enter-active-class="transition-transform duration-300 ease-out"
+        enter-from-class="translate-x-full"
+        leave-active-class="transition-transform duration-200 ease-in"
+        leave-to-class="translate-x-full"
+      >
+        <aside
+          v-if="panel.abierto"
+          ref="panelRef"
+          role="dialog"
+          aria-modal="true"
+          tabindex="-1"
+          :aria-label="tituloPanel"
+          class="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-line bg-surface font-ui text-ink shadow-[0_8px_24px_rgba(27,42,47,0.18)] sm:max-w-[500px]"
+          @keydown.esc="cerrarPanel"
+        >
+          <header class="flex shrink-0 items-center justify-between border-b border-line bg-surface px-6 py-4">
+            <div>
+              <p class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                {{ tabActual?.label }}
+              </p>
+              <h2 class="mt-0.5 text-[18px] font-semibold text-ink">{{ tituloPanel }}</h2>
+            </div>
+            <button
+              type="button"
+              aria-label="Cerrar panel"
+              class="inline-flex h-9 w-9 items-center justify-center rounded-ctl border border-line-field bg-surface text-ink-soft transition-colors hover:bg-surface-inset hover:text-ink"
+              :class="focoAnillo"
+              @click="cerrarPanel"
+            >
+              <XMarkIcon class="h-4 w-4" aria-hidden="true" />
             </button>
           </header>
 
           <form class="flex min-h-0 flex-1 flex-col" @submit.prevent="guardar">
-            <div class="flex-1 space-y-4 overflow-y-auto px-6 py-5">
-              <p v-if="errorForm" role="alert" class="rounded-xl bg-[#fbd5d2] px-4 py-3 text-sm font-semibold text-[#8a1c14]">{{ errorForm }}</p>
+            <div class="relative flex-1 space-y-4 overflow-y-auto px-6 py-5">
+              <p
+                v-if="errorForm"
+                role="alert"
+                class="rounded-r-tag border-l-[3px] border-error bg-error-soft px-4 py-3 text-[14px] font-medium leading-5 text-error"
+              >
+                {{ errorForm }}
+              </p>
 
               <!-- Sección -->
               <template v-if="tab === 'secciones'">
-                <div class="grid gap-3 sm:grid-cols-2">
+                <!-- En edición: ficha en texto plano sin <select disabled> -->
+                <div
+                  v-if="panel.modo === 'editar'"
+                  class="rounded-ctl border border-line bg-surface-inset p-3.5"
+                >
+                  <p class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                    Datos fijos de la sección
+                  </p>
+                  <dl class="mt-2.5 grid grid-cols-3 gap-3">
+                    <div>
+                      <dt class="text-[11px] font-semibold text-ink-muted">Grado / año</dt>
+                      <dd class="mt-0.5 text-[14px] font-medium text-ink">
+                        {{ form.gradoNombre || gradoDelFormulario?.nombre || '—' }}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt class="text-[11px] font-semibold text-ink-muted">Sección</dt>
+                      <dd class="mt-0.5 font-data text-[14px] font-semibold text-ink">
+                        {{ form.letra || '—' }}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt class="text-[11px] font-semibold text-ink-muted">Período</dt>
+                      <dd class="mt-0.5 font-data text-[14px] tabular-nums text-ink">
+                        {{ form.periodoLectivo || '—' }}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div v-else class="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label for="f-s-grado" :class="lbl">Grado / año</label>
-                    <select id="f-s-grado" v-model="form.idGrado" required :disabled="panel.modo === 'editar'" :class="[inp, 'mt-1', panel.modo === 'editar' ? 'bg-[#f3f6f1] opacity-70' : '']">
-                      <option value="" disabled>Selecciona</option>
-                      <option v-for="g in catalogos.grados" :key="g.id" :value="g.id">{{ g.nombre }} ({{ etiquetaNivel(g.nivel) }})</option>
-                    </select>
+                    <div class="relative mt-1.5">
+                      <select id="f-s-grado" v-model="form.idGrado" required class="appearance-none pr-9" :class="inp">
+                        <option value="" disabled>Selecciona</option>
+                        <option v-for="g in catalogos.grados" :key="g.id" :value="g.id">
+                          {{ g.nombre }} ({{ etiquetaNivel(g.nivel) }})
+                        </option>
+                      </select>
+                      <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                    </div>
                   </div>
+
                   <div>
                     <label for="f-s-formato" :class="lbl">Formato</label>
-                    <select id="f-s-formato" v-model="form.formato" required :disabled="panel.modo === 'editar'" :class="[inp, 'mt-1', panel.modo === 'editar' ? 'bg-[#f3f6f1] opacity-70' : '']">
-                      <option value="" disabled>Selecciona</option>
-                      <option value="unica">Sección única (U)</option>
-                      <option value="dividida">Secciones A y B</option>
-                    </select>
+                    <div class="relative mt-1.5">
+                      <select id="f-s-formato" v-model="form.formato" required class="appearance-none pr-9" :class="inp">
+                        <option value="" disabled>Selecciona</option>
+                        <option value="unica">Sección única (U)</option>
+                        <option value="dividida">Secciones A y B</option>
+                      </select>
+                      <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                    </div>
                   </div>
+
                   <div>
-                    <label for="f-s-letra" :class="lbl">Sección</label>
-                    <select v-if="panel.modo === 'editar'" id="f-s-letra" :value="form.letra" disabled :class="[inp, 'mt-1', 'bg-[#f3f6f1] opacity-70']">
-                      <option :value="form.letra">{{ form.letra }}</option>
-                    </select>
-                    <p v-else :class="[nada, 'mt-2']">
-                      {{ form.formato === 'unica' ? 'Se creará la sección U.' : form.formato === 'dividida' ? 'Se crearán las secciones A y B.' : 'Elige el formato para ver las secciones que se crearán.' }}
+                    <span :class="lbl">Secciones a crear</span>
+                    <p :class="[nada, 'mt-2']">
+                      {{
+                        form.formato === 'unica'
+                          ? 'Se creará la sección U.'
+                          : form.formato === 'dividida'
+                            ? 'Se crearán las secciones A y B.'
+                            : 'Elige el formato para confirmar.'
+                      }}
                     </p>
                   </div>
+
                   <div>
                     <label for="f-s-periodo" :class="lbl">Período lectivo</label>
-                    <select id="f-s-periodo" v-model.number="form.periodoLectivo" required :disabled="panel.modo === 'editar'" :class="[inp, 'mt-1', panel.modo === 'editar' ? 'bg-[#f3f6f1] opacity-70' : '']">
-                      <option value="" disabled>Selecciona</option>
-                      <option v-for="p in catalogos.periodos" :key="p.id ?? p.anio" :value="p.anio">
-                        {{ p.anio }}{{ p.activo ? ' · activo' : '' }}{{ p.cerrado ? ' · cerrado' : '' }}
-                      </option>
-                    </select>
+                    <div class="relative mt-1.5">
+                      <select id="f-s-periodo" v-model.number="form.periodoLectivo" required class="appearance-none pr-9 font-data tabular-nums" :class="inp">
+                        <option value="" disabled>Selecciona</option>
+                        <option v-for="p in catalogos.periodos" :key="p.id ?? p.anio" :value="p.anio">
+                          {{ p.anio }}{{ p.activo ? ' · activo' : '' }}{{ p.cerrado ? ' · cerrado' : '' }}
+                        </option>
+                      </select>
+                      <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                    </div>
                   </div>
                 </div>
 
-                <p v-if="catalogos.error" role="alert" class="rounded-xl bg-[#fbd5d2] px-4 py-3 text-sm font-semibold text-[#8a1c14]">
+                <p v-if="catalogos.error" role="alert" class="rounded-r-tag border-l-[3px] border-error bg-error-soft px-4 py-3 text-[13px] font-medium text-error">
                   {{ catalogos.error }}
-                  <button type="button" class="ml-2 font-bold underline" @click="cargarCatalogos">Reintentar</button>
+                  <button type="button" class="ml-2 font-semibold underline" @click="cargarCatalogos">Reintentar</button>
                 </p>
                 <p v-else-if="catalogos.cargando" :class="aviso2">Cargando catálogos…</p>
                 <p v-else-if="!catalogos.grados.length || !catalogos.periodos.length" :class="aviso2">
                   No hay grados o períodos disponibles. Revisa la configuración del backend.
                 </p>
 
-                <div v-if="esSeccionEscuela">
+                <div v-if="esSeccionEscuela" class="space-y-3 border-t border-line-soft pt-3">
                   <template v-if="panel.modo === 'crear'">
-                    <div v-for="letra in letrasDelFormulario" :key="letra" class="mt-3">
+                    <div v-for="letra in letrasDelFormulario" :key="letra">
                       <label :for="`f-s-titular-${letra}`" :class="lbl">
-                        Docente titular de la sección {{ letra }}
-                        <span class="font-normal text-[#5b6a72]">(opcional)</span>
+                        Docente titular · Sección {{ letra }}
+                        <span class="font-normal text-ink-muted">(opcional)</span>
                       </label>
-                      <select :id="`f-s-titular-${letra}`" :value="form.titulares?.[letra] ?? null" @change="fijarTitular(letra, $event.target.value)" :class="[inp, 'mt-1']">
-                        <option :value="null">Sin titular</option>
-                        <option v-for="d in titulares.items" :key="d.id" :value="d.id">{{ nomDocente(d) }}</option>
-                      </select>
+                      <div class="relative mt-1.5">
+                        <select
+                          :id="`f-s-titular-${letra}`"
+                          :value="form.titulares?.[letra] ?? null"
+                          class="appearance-none pr-9"
+                          :class="inp"
+                          @change="fijarTitular(letra, $event.target.value)"
+                        >
+                          <option :value="null">Sin titular</option>
+                          <option v-for="d in titulares.items" :key="d.id" :value="d.id">{{ nomDocente(d) }}</option>
+                        </select>
+                        <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                      </div>
                     </div>
                   </template>
                   <div v-else>
                     <label for="f-s-titular" :class="lbl">
-                      Docente titular de la sección {{ form.letra }}
-                      <span class="font-normal text-[#5b6a72]">(opcional)</span>
+                      Docente titular · Sección {{ form.letra }}
+                      <span class="font-normal text-ink-muted">(opcional)</span>
                     </label>
-                    <select id="f-s-titular" v-model.number="form.idDocenteTitular" :class="[inp, 'mt-1']">
-                      <option :value="null">Sin titular</option>
-                      <option v-for="d in titulares.items" :key="d.id" :value="d.id">{{ nomDocente(d) }}</option>
-                    </select>
+                    <div class="relative mt-1.5">
+                      <select id="f-s-titular" v-model.number="form.idDocenteTitular" class="appearance-none pr-9" :class="inp">
+                        <option :value="null">Sin titular</option>
+                        <option v-for="d in titulares.items" :key="d.id" :value="d.id">{{ nomDocente(d) }}</option>
+                      </select>
+                      <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                    </div>
                   </div>
-                  <p v-if="titulares.error" role="alert" class="mt-2 rounded-xl bg-[#fbd5d2] px-4 py-3 text-sm font-semibold text-[#8a1c14]">
+                  <p v-if="titulares.error" role="alert" class="rounded-r-tag border-l-[3px] border-error bg-error-soft px-4 py-3 text-[13px] font-medium text-error">
                     {{ titulares.error }}
-                    <button type="button" class="ml-2 font-bold underline" @click="cargarTitulares">Reintentar</button>
+                    <button type="button" class="ml-2 font-semibold underline" @click="cargarTitulares">Reintentar</button>
                   </p>
-                  <p v-else-if="titulares.cargando && !titulares.listo" :class="[nada, 'mt-2']">Cargando docentes de Escuela…</p>
-                  <p v-else-if="!titulares.items.length" :class="[nada, 'mt-2']">Todavía no hay docentes de Escuela; puedes dejar las secciones sin titular.</p>
+                  <p v-else-if="titulares.cargando && !titulares.listo" :class="nada">Cargando docentes de Escuela…</p>
+                  <p v-else-if="!titulares.items.length" :class="nada">Todavía no hay docentes de Escuela; puedes dejar las secciones sin titular.</p>
                 </div>
-                <p v-else :class="aviso2">
-                  El titular solo se asigna en secciones de Escuela. El horario de Liceo se organiza por bloques de materia.
+                <p v-else class="rounded-ctl bg-surface-inset px-3.5 py-2.5 text-[13px] text-ink-soft">
+                  El docente titular solo se asigna en secciones de Escuela. El horario de Liceo se organiza por bloques de materia.
                 </p>
 
-                <p v-if="panel.modo === 'editar'" class="text-sm text-[#4a5a63]">
-                  El grado, la letra y el período no se pueden cambiar. Para pasar de sección única a A y B (o al revés) o de año lectivo, da de baja la actual y crea el otro formato.
+                <p v-if="panel.modo === 'editar'" class="text-[13px] leading-5 text-ink-muted">
+                  El grado, la letra y el período no se pueden modificar. Para cambiar de formato (U frente a A y B) o de año lectivo, da de baja la sección actual y crea el otro formato.
                 </p>
               </template>
 
               <!-- Representante -->
               <template v-else-if="tab === 'representantes'">
                 <div class="grid gap-3 sm:grid-cols-2">
-                  <div><label for="f-r-pn" :class="lbl">Primer nombre</label><input id="f-r-pn" v-model="form.primerNombre" maxlength="50" required :class="[inp, 'mt-1']"></div>
-                  <div><label for="f-r-sn" :class="lbl">Segundo nombre</label><input id="f-r-sn" v-model="form.segundoNombre" maxlength="50" :class="[inp, 'mt-1']"></div>
-                  <div><label for="f-r-pa" :class="lbl">Primer apellido</label><input id="f-r-pa" v-model="form.primerApellido" maxlength="50" required :class="[inp, 'mt-1']"></div>
-                  <div><label for="f-r-sa" :class="lbl">Segundo apellido</label><input id="f-r-sa" v-model="form.segundoApellido" maxlength="50" :class="[inp, 'mt-1']"></div>
+                  <div><label for="f-r-pn" :class="lbl">Primer nombre</label><input id="f-r-pn" v-model="form.primerNombre" maxlength="50" required :class="[inp, 'mt-1.5']"></div>
+                  <div><label for="f-r-sn" :class="lbl">Segundo nombre</label><input id="f-r-sn" v-model="form.segundoNombre" maxlength="50" :class="[inp, 'mt-1.5']"></div>
+                  <div><label for="f-r-pa" :class="lbl">Primer apellido</label><input id="f-r-pa" v-model="form.primerApellido" maxlength="50" required :class="[inp, 'mt-1.5']"></div>
+                  <div><label for="f-r-sa" :class="lbl">Segundo apellido</label><input id="f-r-sa" v-model="form.segundoApellido" maxlength="50" :class="[inp, 'mt-1.5']"></div>
                 </div>
-                <div><label for="f-tel" :class="lbl">Número telefónico</label><input id="f-tel" v-model="form.telefono" type="tel" maxlength="50" required :class="[inp, 'mt-1']"></div>
-                <!-- Con el filtro en «Todos» hay que pedir el nivel también
-                     aquí, igual que en el formulario de docentes. El backend no
-                     almacena este campo: sirve para indicar con qué estudiantes
-                     debe vincularse desde la pestaña Estudiantes. -->
+                <div><label for="f-tel" :class="lbl">Número telefónico</label><input id="f-tel" v-model="form.telefono" type="tel" maxlength="50" required class="font-data tabular-nums" :class="[inp, 'mt-1.5']"></div>
                 <template v-if="!nivelFiltro && panel.modo === 'crear'">
                   <div>
                     <label for="f-r-nivel" :class="lbl">Nivel del estudiante que representará</label>
-                    <select id="f-r-nivel" v-model="form.nivel" required :class="[inp, 'mt-1']">
-                      <option value="" disabled>Selecciona</option>
-                      <option v-for="n in [NIVELES.LICEO, NIVELES.ESCUELA]" :key="n" :value="n">{{ etiquetaNivel(n) }}</option>
-                    </select>
+                    <div class="relative mt-1.5">
+                      <select id="f-r-nivel" v-model="form.nivel" required class="appearance-none pr-9" :class="inp">
+                        <option value="" disabled>Selecciona</option>
+                        <option v-for="n in [NIVELES.LICEO, NIVELES.ESCUELA]" :key="n" :value="n">{{ etiquetaNivel(n) }}</option>
+                      </select>
+                      <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                    </div>
                   </div>
-                  <p class="text-sm text-[#4a5a63] sm:col-span-2">
+                  <p class="text-[13px] leading-5 text-ink-muted">
                     El nivel no se guarda en el representante: vincúlalo con un estudiante de {{ etiquetaNivel(form.nivel) || 'ese nivel' }} desde la pestaña Estudiantes.
                   </p>
                 </template>
@@ -2456,139 +2790,177 @@ const eliminar = (item) => {
               <!-- Estudiante -->
               <template v-else-if="tab === 'estudiantes'">
                 <div class="grid gap-3 sm:grid-cols-2">
-                  <div><label for="f-e-ced" :class="lbl">Cédula estudiantil</label><input id="f-e-ced" v-model="form.cedula" maxlength="20" required :class="[inp, 'mt-1']"></div>
-                  <div><label for="f-e-fn" :class="lbl">Fecha de nacimiento</label><input id="f-e-fn" v-model="form.fechaNacimiento" type="date" required :class="[inp, 'mt-1']"></div>
-                  <div><label for="f-e-pn" :class="lbl">Primer nombre</label><input id="f-e-pn" v-model="form.primerNombre" maxlength="50" required :class="[inp, 'mt-1']"></div>
-                  <div><label for="f-e-sn" :class="lbl">Segundo nombre</label><input id="f-e-sn" v-model="form.segundoNombre" maxlength="50" :class="[inp, 'mt-1']"></div>
-                  <div><label for="f-e-pa" :class="lbl">Primer apellido</label><input id="f-e-pa" v-model="form.primerApellido" maxlength="50" required :class="[inp, 'mt-1']"></div>
-                  <div><label for="f-e-sa" :class="lbl">Segundo apellido</label><input id="f-e-sa" v-model="form.segundoApellido" maxlength="50" :class="[inp, 'mt-1']"></div>
+                  <div><label for="f-e-ced" :class="lbl">Cédula estudiantil</label><input id="f-e-ced" v-model="form.cedula" maxlength="20" required class="font-data tabular-nums" :class="[inp, 'mt-1.5']"></div>
+                  <div><label for="f-e-fn" :class="lbl">Fecha de nacimiento</label><input id="f-e-fn" v-model="form.fechaNacimiento" type="date" required class="font-data tabular-nums [color-scheme:light]" :class="[inp, 'mt-1.5']"></div>
+                  <div><label for="f-e-pn" :class="lbl">Primer nombre</label><input id="f-e-pn" v-model="form.primerNombre" maxlength="50" required :class="[inp, 'mt-1.5']"></div>
+                  <div><label for="f-e-sn" :class="lbl">Segundo nombre</label><input id="f-e-sn" v-model="form.segundoNombre" maxlength="50" :class="[inp, 'mt-1.5']"></div>
+                  <div><label for="f-e-pa" :class="lbl">Primer apellido</label><input id="f-e-pa" v-model="form.primerApellido" maxlength="50" required :class="[inp, 'mt-1.5']"></div>
+                  <div><label for="f-e-sa" :class="lbl">Segundo apellido</label><input id="f-e-sa" v-model="form.segundoApellido" maxlength="50" :class="[inp, 'mt-1.5']"></div>
                   <div>
                     <label for="f-e-grado" :class="lbl">Grado</label>
-                    <select id="f-e-grado" v-model="form.idGrado" required :class="[inp, 'mt-1']">
-                      <option value="" disabled>Selecciona</option>
-                      <option v-for="g in gradosDelFormulario" :key="g.id" :value="g.id">{{ g.nombre }}</option>
-                    </select>
+                    <div class="relative mt-1.5">
+                      <select id="f-e-grado" v-model="form.idGrado" required class="appearance-none pr-9" :class="inp">
+                        <option value="" disabled>Selecciona</option>
+                        <option v-for="g in gradosDelFormulario" :key="g.id" :value="g.id">{{ g.nombre }}</option>
+                      </select>
+                      <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                    </div>
                   </div>
                   <div>
                     <label for="f-e-seccion" :class="lbl">Sección registrada</label>
-                    <select id="f-e-seccion" v-model.number="form.idSeccion" required :class="[inp, 'mt-1']">
-                      <option :value="null" disabled>Selecciona</option>
-                      <option v-for="s in seccionesDelFormulario" :key="s.id" :value="s.id">
-                        Sección {{ s.letra }} · {{ s.periodoLectivo }}
-                      </option>
-                    </select>
+                    <div class="relative mt-1.5">
+                      <select id="f-e-seccion" v-model.number="form.idSeccion" required class="appearance-none pr-9" :class="inp">
+                        <option :value="null" disabled>Selecciona</option>
+                        <option v-for="s in seccionesDelFormulario" :key="s.id" :value="s.id">
+                          Sección {{ s.letra }} · {{ s.periodoLectivo }}
+                        </option>
+                      </select>
+                      <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                    </div>
                   </div>
                 </div>
 
-                <p v-if="catalogos.error" role="alert" class="rounded-xl bg-[#fbd5d2] px-4 py-3 text-sm font-semibold text-[#8a1c14]">
+                <p v-if="catalogos.error" role="alert" class="rounded-r-tag border-l-[3px] border-error bg-error-soft px-4 py-3 text-[13px] font-medium text-error">
                   {{ catalogos.error }}
-                  <button type="button" class="ml-2 font-bold underline" @click="cargarCatalogos">Reintentar</button>
+                  <button type="button" class="ml-2 font-semibold underline" @click="cargarCatalogos">Reintentar</button>
                 </p>
                 <p v-else-if="catalogos.cargando" :class="aviso2">Cargando grados y secciones…</p>
                 <p v-else-if="!catalogos.secciones.length" :class="aviso2">
                   No hay secciones registradas. Créalas desde la pestaña Secciones antes de registrar estudiantes.
                 </p>
-                <p v-else class="text-sm text-[#4a5a63]">
+                <p v-else class="text-[13px] text-ink-muted">
                   El estudiante se registra en una sección existente. No se crean secciones automáticamente.
                 </p>
 
-                <div>
+                <div class="border-t border-line-soft pt-3">
                   <label for="f-rep" :class="lbl">Representante</label>
                   <div v-if="form.idRepresentante" class="mt-2 flex flex-wrap gap-1.5">
-                    <span :class="[tag, 'flex items-center gap-1.5 !py-1']">
-                      {{ representanteNombre }}
-                      <button type="button" class="font-bold" aria-label="Quitar representante" @click="quitarRep">✕</button>
+                    <span :class="[tag, 'gap-1.5 bg-accent-soft text-accent border-accent/30']">
+                      <span class="font-semibold">{{ representanteNombre }}</span>
+                      <button type="button" class="font-bold hover:text-ink" aria-label="Quitar representante" @click="quitarRep">✕</button>
                     </span>
                   </div>
-                  <p v-else :class="[nada, 'mt-2']">Sin representante vinculado</p>
+                  <p v-else :class="[nada, 'mt-1.5']">Sin representante vinculado</p>
                   <input id="f-rep" v-model="repBusq" type="search" placeholder="Buscar representante por nombre o apellido" autocomplete="off" :class="[inp, 'mt-2']">
-                  <p v-if="repsFormulario.error" role="alert" class="mt-2 rounded-xl bg-[#fbd5d2] px-4 py-3 text-sm font-semibold text-[#8a1c14]">
+                  <p v-if="repsFormulario.error" role="alert" class="mt-2 rounded-r-tag border-l-[3px] border-error bg-error-soft px-4 py-3 text-[13px] font-medium text-error">
                     {{ repsFormulario.error }}
-                    <button type="button" class="ml-2 font-bold underline" @click="cargarRepsFormulario">Reintentar</button>
+                    <button type="button" class="ml-2 font-semibold underline" @click="cargarRepsFormulario">Reintentar</button>
                   </p>
                   <p v-else-if="repsFormulario.cargando && !repsFormulario.listo" :class="[nada, 'mt-2']">Cargando representantes…</p>
                   <p v-else-if="!repOpciones.length" :class="aviso2">
                     Aún no hay representantes registrados. Puedes registrar uno aquí mismo sin salir del formulario.
                   </p>
-                  <ul v-else-if="repBusq.trim() && !repInline.abierto" class="mt-1 overflow-hidden rounded-xl border border-[#d5dbe6]">
-                    <li v-for="r in repCoincidencias" :key="r.id">
-                      <button type="button" class="flex min-h-11 w-full items-center justify-between gap-3 px-3 text-left text-sm hover:bg-[#eef3fb]" @click="agregarRep(r)">
-                        <span class="font-semibold">{{ nomPersona(r) }}</span><span class="text-[#4a5a63]">{{ r.telefono }}</span>
+                  <ul v-else-if="repBusq.trim() && !repInline.abierto" class="mt-1.5 overflow-hidden rounded-ctl border border-line bg-surface">
+                    <li v-for="r in repCoincidencias" :key="r.id" class="border-b border-line-soft last:border-b-0">
+                      <button type="button" class="flex min-h-10 w-full items-center justify-between gap-3 px-3 py-2 text-left text-[13px] transition-colors hover:bg-accent-soft" @click="agregarRep(r)">
+                        <span class="font-medium text-ink">{{ nomPersona(r) }}</span>
+                        <span class="font-data tabular-nums text-ink-muted">{{ r.telefono }}</span>
                       </button>
                     </li>
-                    <li v-if="!repCoincidencias.length" class="px-3 py-3 text-sm italic text-[#5b6a72]">Ningún representante coincide con la búsqueda.</li>
+                    <li v-if="!repCoincidencias.length" class="px-3 py-2.5 text-[13px] text-ink-muted">Ningún representante coincide con la búsqueda.</li>
                   </ul>
 
-                  <button v-if="!repInline.abierto" type="button" class="mt-2 text-sm font-semibold text-[#233E47] underline" @click="abrirRepInline">
-                    {{ repOpciones.length ? 'Registrar un representante nuevo aquí' : 'Registrar uno aquí' }}
+                  <button v-if="!repInline.abierto" type="button" class="mt-2.5 text-[13px] font-semibold text-accent underline-offset-2 hover:underline" @click="abrirRepInline">
+                    {{ repOpciones.length ? '+ Registrar un representante nuevo aquí' : '+ Registrar uno aquí' }}
                   </button>
 
-                  <div v-if="repInline.abierto" class="mt-3 space-y-3 rounded-xl border border-[#b4d0f8] bg-[#f6f9fe] p-3">
-                    <p class="text-sm font-bold text-[#233E47]">Registro rápido de representante</p>
-                    <p v-if="repInline.error" role="alert" class="rounded-xl bg-[#fbd5d2] px-3 py-2 text-sm font-semibold text-[#8a1c14]">{{ repInline.error }}</p>
-                    <div class="grid gap-2 sm:grid-cols-2">
+                  <div v-if="repInline.abierto" class="mt-3 space-y-3 rounded-ctl border border-line bg-surface-inset p-3.5">
+                    <p class="text-[13px] font-semibold text-ink">Registro rápido de representante</p>
+                    <p v-if="repInline.error" role="alert" class="rounded-r-tag border-l-[3px] border-error bg-error-soft px-3 py-2 text-[13px] font-medium text-error">{{ repInline.error }}</p>
+                    <div class="grid gap-2.5 sm:grid-cols-2">
                       <div><label for="f-er-pn" :class="lbl">Primer nombre</label><input id="f-er-pn" v-model="repInline.form.primerNombre" maxlength="50" required :class="[inp, 'mt-1']"></div>
                       <div><label for="f-er-sn" :class="lbl">Segundo nombre</label><input id="f-er-sn" v-model="repInline.form.segundoNombre" maxlength="50" :class="[inp, 'mt-1']"></div>
                       <div><label for="f-er-pa" :class="lbl">Primer apellido</label><input id="f-er-pa" v-model="repInline.form.primerApellido" maxlength="50" required :class="[inp, 'mt-1']"></div>
                       <div><label for="f-er-sa" :class="lbl">Segundo apellido</label><input id="f-er-sa" v-model="repInline.form.segundoApellido" maxlength="50" :class="[inp, 'mt-1']"></div>
                     </div>
-                    <div><label for="f-er-tel" :class="lbl">Número telefónico</label><input id="f-er-tel" v-model="repInline.form.telefono" type="tel" maxlength="50" required :class="[inp, 'mt-1']"></div>
+                    <div><label for="f-er-tel" :class="lbl">Número telefónico</label><input id="f-er-tel" v-model="repInline.form.telefono" type="tel" maxlength="50" required class="font-data tabular-nums" :class="[inp, 'mt-1']"></div>
                     <div class="flex gap-2">
                       <button type="button" :class="[btnS, 'flex-1']" @click="cerrarRepInline">Cancelar</button>
                       <button type="button" :class="[btnP, 'flex-1']" :disabled="repInline.guardando" @click="guardarRepInline">{{ repInline.guardando ? 'Guardando…' : 'Guardar representante' }}</button>
                     </div>
-                    <p class="text-xs text-[#5b6a72]">Los datos del estudiante se conservan y el representante quedará seleccionado automáticamente.</p>
+                    <p class="text-[12px] text-ink-muted">Los datos del estudiante se conservan y el representante quedará seleccionado automáticamente.</p>
                   </div>
                 </div>
               </template>
 
               <!-- Asignatura -->
               <template v-else-if="tab === 'asignaturas'">
-                <div class="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label for="f-a-nom" :class="lbl">Nombre de la asignatura</label>
-                    <input id="f-a-nom" v-model="form.nombre" maxlength="100" required :class="[inp, 'mt-1']">
-                  </div>
+                <!-- En edición: ficha en texto plano para Grado y Período -->
+                <div
+                  v-if="panel.modo === 'editar'"
+                  class="rounded-ctl border border-line bg-surface-inset p-3.5"
+                >
+                  <p class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                    Ubicación académica fija
+                  </p>
+                  <dl class="mt-2.5 grid grid-cols-2 gap-3">
+                    <div>
+                      <dt class="text-[11px] font-semibold text-ink-muted">Grado / año (Liceo)</dt>
+                      <dd class="mt-0.5 text-[14px] font-medium text-ink">
+                        {{ gradoAsignaturaTexto }}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt class="text-[11px] font-semibold text-ink-muted">Período lectivo</dt>
+                      <dd class="mt-0.5 font-data text-[14px] tabular-nums text-ink">
+                        {{ form.periodoLectivo || '—' }}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div>
+                  <label for="f-a-nom" :class="lbl">Nombre de la asignatura</label>
+                  <input id="f-a-nom" v-model="form.nombre" maxlength="100" required :class="[inp, 'mt-1.5']">
+                </div>
+
+                <div v-if="panel.modo === 'crear'" class="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label for="f-a-grado" :class="lbl">Grado / año (Liceo)</label>
-                    <select id="f-a-grado" v-model="form.idGrado" required :disabled="panel.modo === 'editar'" :class="[inp, 'mt-1', panel.modo === 'editar' ? 'bg-[#f3f6f1] opacity-70' : '']">
-                      <option value="" disabled>Selecciona</option>
-                      <option v-for="g in catalogoAsignaturas.grados" :key="g.id" :value="g.id">{{ g.nombre }}</option>
-                    </select>
+                    <div class="relative mt-1.5">
+                      <select id="f-a-grado" v-model="form.idGrado" required class="appearance-none pr-9" :class="inp">
+                        <option value="" disabled>Selecciona</option>
+                        <option v-for="g in catalogoAsignaturas.grados" :key="g.id" :value="g.id">{{ g.nombre }}</option>
+                      </select>
+                      <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                    </div>
                   </div>
                   <div>
                     <label for="f-a-periodo" :class="lbl">Período lectivo</label>
-                    <select id="f-a-periodo" v-model.number="form.periodoLectivo" required :disabled="panel.modo === 'editar'" :class="[inp, 'mt-1', panel.modo === 'editar' ? 'bg-[#f3f6f1] opacity-70' : '']">
-                      <option value="" disabled>Selecciona</option>
-                      <option v-for="p in catalogos.periodos" :key="p.id ?? p.anio" :value="p.anio">
-                        {{ p.anio }}{{ p.activo ? ' · activo' : '' }}{{ p.cerrado ? ' · cerrado' : '' }}
-                      </option>
-                    </select>
+                    <div class="relative mt-1.5">
+                      <select id="f-a-periodo" v-model.number="form.periodoLectivo" required class="appearance-none pr-9 font-data tabular-nums" :class="inp">
+                        <option value="" disabled>Selecciona</option>
+                        <option v-for="p in catalogos.periodos" :key="p.id ?? p.anio" :value="p.anio">
+                          {{ p.anio }}{{ p.activo ? ' · activo' : '' }}{{ p.cerrado ? ' · cerrado' : '' }}
+                        </option>
+                      </select>
+                      <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                    </div>
                   </div>
                 </div>
 
-                <p v-if="catalogoAsignaturas.error" role="alert" class="rounded-xl bg-[#fbd5d2] px-4 py-3 text-sm font-semibold text-[#8a1c14]">
+                <p v-if="catalogoAsignaturas.error" role="alert" class="rounded-r-tag border-l-[3px] border-error bg-error-soft px-4 py-3 text-[13px] font-medium text-error">
                   {{ catalogoAsignaturas.error }}
-                  <button type="button" class="ml-2 font-bold underline" @click="cargarCatalogoAsignaturas">Reintentar</button>
+                  <button type="button" class="ml-2 font-semibold underline" @click="cargarCatalogoAsignaturas">Reintentar</button>
                 </p>
                 <p v-else-if="catalogoAsignaturas.cargando && !catalogoAsignaturas.listo" :class="aviso2">Cargando grados y docentes de Liceo…</p>
                 <p v-else-if="!catalogoAsignaturas.grados.length" :class="aviso2">
                   No hay grados de Liceo disponibles. Revisa la configuración del backend.
                 </p>
 
-                <div>
+                <div class="border-t border-line-soft pt-3">
                   <span :class="lbl">Docentes que dictan la asignatura</span>
                   <p :class="[nada, 'mt-1']">Solo docentes de Liceo. Puedes dejarla sin docentes y vincularlos después desde Editar.</p>
-                  <div v-if="catalogoAsignaturas.docentes.length" class="mt-2 max-h-48 space-y-1 overflow-y-auto rounded-xl border border-[#d5dbe6] p-2">
-                    <label v-for="d in catalogoAsignaturas.docentes" :key="d.id" class="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm hover:bg-[#eef3fb]">
-                      <input v-model="form.docenteIds" type="checkbox" :value="d.id" class="h-4 w-4 accent-[#233E47]">
+                  <div v-if="catalogoAsignaturas.docentes.length" class="mt-2 max-h-48 space-y-1 overflow-y-auto rounded-ctl border border-line bg-surface-inset p-2">
+                    <label v-for="d in catalogoAsignaturas.docentes" :key="d.id" class="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-tag px-2.5 py-1.5 text-[14px] text-ink transition-colors hover:bg-surface">
+                      <input v-model="form.docenteIds" type="checkbox" :value="d.id" class="h-4 w-4 rounded-tag border-line-field text-accent focus:ring-accent-focus">
                       <span>{{ nomDocente(d) }}</span>
                     </label>
                   </div>
                   <p v-else-if="catalogoAsignaturas.listo" :class="[nada, 'mt-2']">Todavía no hay docentes de Liceo registrados.</p>
                 </div>
 
-                <p v-if="panel.modo === 'editar'" class="text-sm text-[#4a5a63]">
+                <p v-if="panel.modo === 'editar'" class="text-[13px] leading-5 text-ink-muted">
                   El grado y el período se definen al registrar. Para cambiarlos, da de baja la asignatura y créala de nuevo.
                 </p>
               </template>
@@ -2596,89 +2968,140 @@ const eliminar = (item) => {
               <!-- Docente -->
               <template v-else-if="tab === 'docentes'">
                 <div class="grid gap-3 sm:grid-cols-2">
-                  <div><label for="f-d-pn" :class="lbl">Primer nombre</label><input id="f-d-pn" v-model="form.primerNombre" maxlength="50" required :class="[inp, 'mt-1']"></div>
-                  <div><label for="f-d-sn" :class="lbl">Segundo nombre</label><input id="f-d-sn" v-model="form.segundoNombre" maxlength="50" :class="[inp, 'mt-1']"></div>
-                  <div><label for="f-d-pa" :class="lbl">Primer apellido</label><input id="f-d-pa" v-model="form.primerApellido" maxlength="50" required :class="[inp, 'mt-1']"></div>
-                  <div><label for="f-d-sa" :class="lbl">Segundo apellido</label><input id="f-d-sa" v-model="form.segundoApellido" maxlength="50" :class="[inp, 'mt-1']"></div>
+                  <div><label for="f-d-pn" :class="lbl">Primer nombre</label><input id="f-d-pn" v-model="form.primerNombre" maxlength="50" required :class="[inp, 'mt-1.5']"></div>
+                  <div><label for="f-d-sn" :class="lbl">Segundo nombre</label><input id="f-d-sn" v-model="form.segundoNombre" maxlength="50" :class="[inp, 'mt-1.5']"></div>
+                  <div><label for="f-d-pa" :class="lbl">Primer apellido</label><input id="f-d-pa" v-model="form.primerApellido" maxlength="50" required :class="[inp, 'mt-1.5']"></div>
+                  <div><label for="f-d-sa" :class="lbl">Segundo apellido</label><input id="f-d-sa" v-model="form.segundoApellido" maxlength="50" :class="[inp, 'mt-1.5']"></div>
                 </div>
                 <div>
                   <label for="f-d-ced" :class="lbl">Cédula</label>
-                  <input id="f-d-ced" v-model="form.cedula" maxlength="20" required inputmode="numeric" :class="[inp, 'mt-1']">
+                  <input id="f-d-ced" v-model="form.cedula" maxlength="20" required inputmode="numeric" class="font-data tabular-nums" :class="[inp, 'mt-1.5']">
                 </div>
                 <div>
                   <label for="f-d-nivel" :class="lbl">Nivel educativo</label>
-                  <select id="f-d-nivel" v-model="form.nivel" required :class="[inp, 'mt-1']">
-                    <option value="" disabled>Selecciona</option>
-                    <option value="LICEO">Liceo</option>
-                    <option value="ESCUELA">Escuela</option>
-                  </select>
+                  <div class="relative mt-1.5">
+                    <select id="f-d-nivel" v-model="form.nivel" required class="appearance-none pr-9" :class="inp">
+                      <option value="" disabled>Selecciona</option>
+                      <option value="LICEO">Liceo</option>
+                      <option value="ESCUELA">Escuela</option>
+                    </select>
+                    <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                  </div>
                 </div>
-                <p class="text-sm text-[#4a5a63]">Las asignaturas que dicta se gestionan aparte, desde la pestaña Asignaturas.</p>
+                <p class="text-[13px] text-ink-muted">Las asignaturas que dicta se gestionan aparte, desde la pestaña Asignaturas.</p>
               </template>
 
               <!-- Horario -->
               <template v-else-if="tab === 'horarios'">
-                <p v-if="catalogoHorarios.error" role="alert" class="rounded-xl bg-[#fbd5d2] px-3 py-2 text-sm font-semibold text-[#8a1c14]">{{ catalogoHorarios.error }}</p>
+                <p v-if="catalogoHorarios.error" role="alert" class="rounded-r-tag border-l-[3px] border-error bg-error-soft px-3.5 py-2.5 text-[13px] font-medium text-error">
+                  {{ catalogoHorarios.error }}
+                </p>
+
+                <!-- En edición: ficha en texto plano para Período y Sección -->
+                <div
+                  v-if="panel.modo === 'editar'"
+                  class="rounded-ctl border border-line bg-surface-inset p-3.5"
+                >
+                  <p class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                    Sección y período del horario
+                  </p>
+                  <dl class="mt-2.5 grid grid-cols-2 gap-3">
+                    <div>
+                      <dt class="text-[11px] font-semibold text-ink-muted">Sección de Liceo</dt>
+                      <dd class="mt-0.5 text-[14px] font-medium text-ink">
+                        {{ seccionHorarioTexto }}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt class="text-[11px] font-semibold text-ink-muted">Período lectivo</dt>
+                      <dd class="mt-0.5 font-data text-[14px] tabular-nums text-ink">
+                        {{ form.periodoLectivo || '—' }}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+
                 <div class="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label for="f-h-periodo" :class="lbl">Período lectivo</label>
-                    <select id="f-h-periodo" v-model.number="form.periodoLectivo" required :disabled="panel.modo === 'editar'" :class="[inp, 'mt-1']">
-                      <option value="" disabled>Selecciona</option>
-                      <option v-for="p in catalogos.periodos" :key="p.id ?? p.anio" :value="p.anio">
-                        {{ p.anio }}{{ p.activo ? ' · activo' : '' }}
-                      </option>
-                    </select>
-                  </div>
-                  <div>
-                    <label for="f-h-seccion" :class="lbl">Sección de Liceo</label>
-                    <select id="f-h-seccion" v-model="form.idSeccion" required :disabled="panel.modo === 'editar'" :class="[inp, 'mt-1']">
-                      <option value="" disabled>Selecciona</option>
-                      <option v-for="s in seccionesDelHorario" :key="s.id" :value="s.id">
-                        {{ s.gradoNombre || `Grado ${s.gradoNumero}` }} · {{ s.letra }} · {{ s.periodoLectivo }}
-                      </option>
-                    </select>
-                  </div>
+                  <template v-if="panel.modo === 'crear'">
+                    <div>
+                      <label for="f-h-periodo" :class="lbl">Período lectivo</label>
+                      <div class="relative mt-1.5">
+                        <select id="f-h-periodo" v-model.number="form.periodoLectivo" required class="appearance-none pr-9 font-data tabular-nums" :class="inp">
+                          <option value="" disabled>Selecciona</option>
+                          <option v-for="p in catalogos.periodos" :key="p.id ?? p.anio" :value="p.anio">
+                            {{ p.anio }}{{ p.activo ? ' · activo' : '' }}
+                          </option>
+                        </select>
+                        <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                      </div>
+                    </div>
+                    <div>
+                      <label for="f-h-seccion" :class="lbl">Sección de Liceo</label>
+                      <div class="relative mt-1.5">
+                        <select id="f-h-seccion" v-model="form.idSeccion" required class="appearance-none pr-9" :class="inp">
+                          <option value="" disabled>Selecciona</option>
+                          <option v-for="s in seccionesDelHorario" :key="s.id" :value="s.id">
+                            {{ s.gradoNombre || `Grado ${s.gradoNumero}` }} · {{ s.letra }} · {{ s.periodoLectivo }}
+                          </option>
+                        </select>
+                        <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                      </div>
+                    </div>
+                  </template>
+
                   <div>
                     <label for="f-h-dia" :class="lbl">Día de la semana</label>
-                    <select id="f-h-dia" v-model="form.diaSemana" required :class="[inp, 'mt-1']">
-                      <option value="" disabled>Selecciona</option>
-                      <option v-for="d in dias" :key="d.v" :value="d.v">{{ d.l }}</option>
-                    </select>
+                    <div class="relative mt-1.5">
+                      <select id="f-h-dia" v-model="form.diaSemana" required class="appearance-none pr-9" :class="inp">
+                        <option value="" disabled>Selecciona</option>
+                        <option v-for="d in dias" :key="d.v" :value="d.v">{{ d.l }}</option>
+                      </select>
+                      <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                    </div>
                   </div>
                   <div>
                     <label for="f-h-bloque" :class="lbl">Bloque</label>
-                    <select id="f-h-bloque" v-model="form.idBloque" required :class="[inp, 'mt-1']">
-                      <option value="" disabled>Selecciona</option>
-                      <option v-for="b in catalogoHorarios.bloques" :key="b.id" :value="b.id">
-                        {{ b.nombre || `Bloque ${b.numero ?? b.orden}` }} · {{ b.horaInicio.slice(0, 5) }}–{{ b.horaFin.slice(0, 5) }}
-                      </option>
-                    </select>
+                    <div class="relative mt-1.5">
+                      <select id="f-h-bloque" v-model="form.idBloque" required class="appearance-none pr-9" :class="inp">
+                        <option value="" disabled>Selecciona</option>
+                        <option v-for="b in catalogoHorarios.bloques" :key="b.id" :value="b.id">
+                          {{ b.nombre || `Bloque ${b.numero ?? b.orden}` }} · {{ b.horaInicio.slice(0, 5) }}–{{ b.horaFin.slice(0, 5) }}
+                        </option>
+                      </select>
+                      <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                    </div>
                   </div>
                   <div>
                     <label for="f-h-asig" :class="lbl">Asignatura</label>
-                    <select id="f-h-asig" v-model="form.idAsignatura" required :disabled="!seccionDelHorario" :class="[inp, 'mt-1']">
-                      <option value="" disabled>{{ seccionDelHorario ? 'Selecciona' : 'Primero elige la sección' }}</option>
-                      <option v-for="a in asignaturasDelHorario" :key="a.id" :value="a.id">{{ a.nombre }}</option>
-                    </select>
+                    <div class="relative mt-1.5">
+                      <select id="f-h-asig" v-model="form.idAsignatura" required :disabled="!seccionDelHorario" class="appearance-none pr-9" :class="inp">
+                        <option value="" disabled>{{ seccionDelHorario ? 'Selecciona' : 'Primero elige la sección' }}</option>
+                        <option v-for="a in asignaturasDelHorario" :key="a.id" :value="a.id">{{ a.nombre }}</option>
+                      </select>
+                      <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                    </div>
                     <p v-if="seccionDelHorario && !asignaturasDelHorario.length" :class="aviso2">
                       No hay asignaturas para esa sección y período.
-                      <button type="button" class="font-bold underline" @click="irA('asignaturas')">Ir a Asignaturas</button>
+                      <button type="button" class="font-semibold underline" @click="irA('asignaturas')">Ir a Asignaturas</button>
                     </p>
                   </div>
                   <div>
                     <label for="f-h-doc" :class="lbl">Docente</label>
-                    <select id="f-h-doc" v-model="form.idDocente" required :disabled="!form.idAsignatura" :class="[inp, 'mt-1']">
-                      <option value="" disabled>{{ form.idAsignatura ? 'Selecciona' : 'Primero elige la asignatura' }}</option>
-                      <option v-for="d in docentesDelHorario" :key="d.id" :value="d.id">{{ nomDocente(d) }}</option>
-                    </select>
-                    <p v-if="form.idAsignatura && !docentesDelHorario.length" class="mt-1 text-xs font-semibold text-[#8a1c14]">Esa asignatura aún no tiene docentes vinculados.</p>
+                    <div class="relative mt-1.5">
+                      <select id="f-h-doc" v-model="form.idDocente" required :disabled="!form.idAsignatura" class="appearance-none pr-9" :class="inp">
+                        <option value="" disabled>{{ form.idAsignatura ? 'Selecciona' : 'Primero elige la asignatura' }}</option>
+                        <option v-for="d in docentesDelHorario" :key="d.id" :value="d.id">{{ nomDocente(d) }}</option>
+                      </select>
+                      <ChevronDownIcon class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                    </div>
+                    <p v-if="form.idAsignatura && !docentesDelHorario.length" class="mt-1 text-[12px] font-medium text-error">Esa asignatura aún no tiene docentes vinculados.</p>
                   </div>
                 </div>
-                <p class="text-xs text-[#5b6a72]">Los horarios son por bloques académicos de Liceo; no se programan en Escuela.</p>
+                <p class="text-[12px] text-ink-muted">Los horarios son por bloques académicos de Liceo; no se programan en Escuela.</p>
               </template>
             </div>
 
-            <footer class="flex gap-3 border-t border-[#d5dbe6] px-6 py-4">
+            <footer class="flex shrink-0 gap-3 border-t border-line bg-surface-inset px-6 py-4">
               <button type="button" :class="[btnS, 'flex-1']" @click="cerrarPanel">Cancelar</button>
               <button type="submit" :class="[btnP, 'flex-1']" :disabled="guardando">{{ guardando ? 'Guardando…' : 'Guardar' }}</button>
             </footer>
@@ -2687,19 +3110,71 @@ const eliminar = (item) => {
       </Transition>
 
       <!-- Confirmación -->
-      <div v-if="confirmacion" class="fixed inset-0 z-[70] grid place-items-center bg-[#0f1f24]/60 p-4 font-sans" @keydown.esc="confirmacion = null">
-        <div ref="confirmRef" role="alertdialog" aria-modal="true" tabindex="-1" :aria-label="confirmacion.titulo" class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl" @keydown.esc="confirmacion = null">
-          <h2 class="text-lg font-bold text-[#233E47]">{{ confirmacion.titulo }}</h2>
-          <p class="mt-2 text-sm text-[#4a5a63]">{{ confirmacion.texto }}</p>
-          <div class="mt-5 flex justify-end gap-3">
+      <div
+        v-if="confirmacion"
+        class="fixed inset-0 z-[70] grid place-items-center bg-ink/50 p-4 font-ui"
+        @click.self="confirmacion = null"
+        @keydown.esc="confirmacion = null"
+      >
+        <div
+          ref="confirmRef"
+          role="alertdialog"
+          aria-modal="true"
+          tabindex="-1"
+          :aria-label="confirmacion.titulo"
+          class="w-full max-w-[440px] rounded-modal border border-line bg-surface p-5 text-ink shadow-[0_8px_24px_rgba(27,42,47,0.18)] focus:outline-none"
+          @keydown.esc="confirmacion = null"
+        >
+          <h2 class="text-[16px] font-semibold text-ink">{{ confirmacion.titulo }}</h2>
+          <p class="mt-2 text-[14px] leading-5 text-ink-soft">{{ confirmacion.texto }}</p>
+          <div class="mt-5 flex justify-end gap-2">
             <button type="button" :class="btnS" @click="confirmacion = null">Cancelar</button>
-            <button type="button" :class="btnP" class="!bg-[#b42318] hover:!bg-[#8f1c12]" @click="confirmar">{{ confirmacion.boton }}</button>
+            <button
+              type="button"
+              class="inline-flex h-10 items-center justify-center rounded-ctl bg-error px-4 text-[15px] font-medium text-surface transition-opacity hover:opacity-90"
+              :class="focoAnillo"
+              @click="confirmar"
+            >
+              {{ confirmacion.boton }}
+            </button>
           </div>
         </div>
       </div>
 
       <!-- Aviso -->
-      <p v-if="aviso" role="status" class="fixed bottom-6 right-6 z-[80] rounded-xl bg-[#233E47] px-5 py-3 font-sans text-sm font-semibold text-white shadow-xl">{{ aviso }}</p>
+      <p
+        v-if="aviso"
+        role="status"
+        class="fixed bottom-6 right-6 z-[80] rounded-ctl border border-line border-l-[3px] border-l-ok bg-surface px-4 py-3 font-ui text-[14px] font-medium text-ink shadow-[0_8px_24px_rgba(27,42,47,0.18)]"
+      >
+        {{ aviso }}
+      </p>
     </Teleport>
   </div>
 </template>
+
+<style scoped>
+.gestion-planilla {
+  scrollbar-color: #b8c2d3 #f1f4f5;
+  scrollbar-width: thin;
+}
+.gestion-planilla * {
+  scrollbar-color: #b8c2d3 #f1f4f5;
+  scrollbar-width: thin;
+}
+.gestion-planilla ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.gestion-planilla ::-webkit-scrollbar-track {
+  background: #f1f4f5;
+}
+.gestion-planilla ::-webkit-scrollbar-thumb {
+  background: #c3ccd6;
+  border: 2px solid #f1f4f5;
+  border-radius: 8px;
+}
+.gestion-planilla ::-webkit-scrollbar-thumb:hover {
+  background: #a8b4c2;
+}
+</style>

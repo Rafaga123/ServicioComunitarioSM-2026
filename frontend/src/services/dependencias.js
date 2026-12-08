@@ -22,14 +22,30 @@ export async function dependenciasDeSeccion(id) {
   }
 }
 
-/** Solo devuelve las secciones que tienen algo que impida darlas de baja. */
-export async function seccionesConDependencias(secciones) {
-  const bloqueadas = []
+/**
+ * Clasifica dependencias de secciones para decidir el flujo de baja:
+ * - bloqueadasPorEstudiantes: no se pueden borrar (hay alumnos).
+ * - conHorarios: se pueden borrar, pero requieren confirmación (tienen horario).
+ */
+export async function clasificarDependenciasSecciones(secciones) {
+  const bloqueadasPorEstudiantes = []
+  const conHorarios = []
+
   for (const seccion of secciones ?? []) {
     const dependencias = await dependenciasDeSeccion(seccion.id)
-    if (dependencias.estudiantes || dependencias.horarios) {
-      bloqueadas.push({ seccion, ...dependencias })
+    if (dependencias.estudiantes) {
+      bloqueadasPorEstudiantes.push({ seccion, ...dependencias })
+    } else if (dependencias.horarios) {
+      conHorarios.push({ seccion, ...dependencias })
     }
   }
-  return bloqueadas
+
+  return { bloqueadasPorEstudiantes, conHorarios }
+}
+
+/** Solo devuelve las secciones que tienen algo que impida darlas de baja. */
+export async function seccionesConDependencias(secciones) {
+  const { bloqueadasPorEstudiantes, conHorarios } =
+    await clasificarDependenciasSecciones(secciones)
+  return [...bloqueadasPorEstudiantes, ...conHorarios]
 }

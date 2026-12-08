@@ -1,5 +1,21 @@
 <script setup>
-import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import {
+  ref,
+  reactive,
+  computed,
+  watch,
+  onMounted,
+  onBeforeUnmount,
+  nextTick,
+} from 'vue'
+import {
+  MagnifyingGlassIcon,
+  XMarkIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ArrowPathIcon,
+} from '@heroicons/vue/24/outline'
 import { useRecursoPaginado } from '@/composables/useRecursoPaginado'
 import { norm, nomEst, nomPersona } from '@/components/gestion-academica/helpers'
 import { sesion } from '@/services/auth'
@@ -49,14 +65,6 @@ const gradoSeccion = (est) =>
   est ? `${est.gradoNombre ?? ''} ${est.seccionLetra ?? ''}`.trim() || '—' : '—'
 const etiquetaNivel = (nivel) =>
   nivel === 'LICEO' ? 'Liceo' : nivel === 'ESCUELA' ? 'Escuela' : '—'
-const iniciales = (nombre) =>
-  String(nombre ?? '')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((parte) => parte[0])
-    .join('')
-    .toUpperCase() || '—'
 
 // ───────────── Catálogos ─────────────
 const TIPOS = ['ENTRADA', 'SALIDA']
@@ -71,6 +79,36 @@ const LIMITE_PASES = 3
 
 // Nivel del usuario: el administrador no tiene nivel y ve ambos.
 const nivelSesion = computed(() => sesion.usuario?.nivel || '')
+
+// Pestañas: Registrar (por defecto) e Historial.
+const tabActiva = ref('registrar')
+const busquedaRef = ref(null)
+const filtroTextoRef = ref(null)
+
+const enfocarBuscador = () => {
+  if (window.matchMedia('(min-width: 1024px)').matches) {
+    nextTick(() => busquedaRef.value?.focus())
+  }
+}
+
+const cambiarTab = (destino) => {
+  tabActiva.value = destino
+}
+
+const navegarTabs = (event) => {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  event.preventDefault()
+  const destino =
+    event.key === 'ArrowLeft'
+      ? 'registrar'
+      : event.key === 'ArrowRight'
+        ? 'historial'
+        : event.key === 'Home'
+          ? 'registrar'
+          : 'historial'
+  tabActiva.value = destino
+  nextTick(() => document.getElementById(`pases-tab-${destino}`)?.focus())
+}
 
 // ═════════════ SECCIÓN 1: Búsqueda y formulario ═════════════
 const termino = ref('')
@@ -303,10 +341,6 @@ const buscar = async () => {
       errorBusqueda.value = 'No se encontró ningún estudiante con ese dato.'
       return
     }
-    if (items.length === 1) {
-      seleccionarEstudiante(items[0])
-      return
-    }
     resultados.value = items
   } catch (e) {
     if (solicitud !== solicitudBusqueda) return
@@ -365,6 +399,7 @@ const nuevaBusqueda = () => {
   exito.value = ''
   derivadorAlta.limpiar()
   reiniciarFormulario()
+  nextTick(() => busquedaRef.value?.focus())
 }
 
 const reiniciarFormulario = () => {
@@ -391,34 +426,28 @@ const nivelAlerta = computed(() =>
       ? 'warn'
       : 'ok',
 )
-const nivelCls = {
-  ok: 'bg-[#ccd5ae] text-[#233E47]',
-  warn: 'bg-[#fdebc0] text-[#6b4200]',
-  bad: 'bg-[#fbd5d2] text-[#8a1c14]',
-}
-
-// El bloqueo se muestra como toast flotante para no alterar el alto de la tarjeta.
-const toastBloqueoDescartado = ref(false)
-const mostrarToastBloqueo = computed(
-  () =>
-    Boolean(estudiante.value) &&
-    nivelAlerta.value === 'bad' &&
-    !toastBloqueoDescartado.value,
-)
-let temporizadorToast
-watch(
-  [estudiante, () => form.tipo, () => form.fecha, pasesDelTipoMes],
-  () => {
-    toastBloqueoDescartado.value = false
-  },
-)
-watch(mostrarToastBloqueo, (visible) => {
-  clearTimeout(temporizadorToast)
-  if (visible) {
-    temporizadorToast = setTimeout(() => {
-      toastBloqueoDescartado.value = true
-    }, 10000)
-  }
+const textoTipo = computed(() => tipoLabel(form.tipo).toLowerCase())
+const pasesRestantes = computed(() => Math.max(0, LIMITE_PASES - pasesDelTipoMes.value))
+const tonoContador = computed(() => ({
+  segmento:
+    nivelAlerta.value === 'bad'
+      ? 'bg-error'
+      : nivelAlerta.value === 'warn'
+        ? 'bg-warn'
+        : 'bg-accent',
+  texto:
+    nivelAlerta.value === 'bad'
+      ? 'text-error'
+      : nivelAlerta.value === 'warn'
+        ? 'text-warn'
+        : 'text-ink',
+}))
+const contadorTexto = computed(() => {
+  if (nivelAlerta.value === 'bad') return 'Requiere autorización de un directivo'
+  if (pasesDelTipoMes.value === 0) return `${LIMITE_PASES} disponibles este mes`
+  return `${pasesRestantes.value} ${
+    pasesRestantes.value === 1 ? 'disponible' : 'disponibles'
+  } sin autorización`
 })
 
 // ───────────── Registro ─────────────
@@ -431,8 +460,7 @@ const registrar = async () => {
     return
   }
   if (requiereAutorizacion.value && !form.autorizador.trim()) {
-    error.value =
-      'El cuarto pase del mes requiere el nombre del directivo que lo autoriza.'
+    error.value = 'Este pase requiere el nombre del directivo que lo autoriza.'
     return
   }
 
@@ -449,7 +477,7 @@ const registrar = async () => {
       autorizador: requiereAutorizacion.value ? form.autorizador.trim() : '',
     })
 
-    exito.value = `Pase registrado para ${nomEst(estudiante.value)}.`
+    exito.value = 'Pase registrado correctamente.'
     clearTimeout(temporizadorExito)
     temporizadorExito = setTimeout(() => (exito.value = ''), 5000)
 
@@ -487,6 +515,9 @@ const api = pasesApi.estado
 
 const busqueda = computed(() => norm(filtroTexto.value).trim())
 const filtrando = computed(() => busqueda.value !== '' || filtroMotivo.value !== '')
+const hayFiltrosHistorial = computed(
+  () => busqueda.value !== '' || filtroMotivo.value !== '' || filtroTipo.value !== '',
+)
 const cargando = computed(() => api.loading || api.cargandoTodos)
 
 const coincideTexto = (pase) => {
@@ -536,6 +567,14 @@ const irPagina = (n) => {
 
 async function refrescarHistorial() {
   await pasesApi.refrescar({ conTodos: filtrando.value })
+}
+
+const limpiarFiltrosHistorial = () => {
+  filtroTexto.value = ''
+  filtroTipo.value = ''
+  filtroMotivo.value = ''
+  paginaCliente.value = 1
+  nextTick(() => filtroTextoRef.value?.focus())
 }
 
 watch(filtroTexto, () => {
@@ -734,7 +773,7 @@ const guardarEdicion = async () => {
     return
   }
   if (requiereAutorizacionEdicion.value && !edicion.form.autorizador.trim()) {
-    edicion.error = 'El cuarto pase del mes requiere el nombre del directivo que lo autoriza.'
+    edicion.error = 'Este pase requiere el nombre del directivo que lo autoriza.'
     return
   }
 
@@ -747,7 +786,9 @@ const guardarEdicion = async () => {
       hora: edicion.form.hora,
       idDocente: derivadoEdicion.idDocente,
       idAsignatura: derivadoEdicion.idAsignatura,
-      autorizador: requiereAutorizacionEdicion.value ? edicion.form.autorizador.trim() : '',
+      autorizador: requiereAutorizacionEdicion.value
+        ? edicion.form.autorizador.trim()
+        : '',
     })
 
     if (detalle.abierto && detalle.pase?.id === actualizado.id) {
@@ -895,33 +936,30 @@ const alPresionarTecla = (event) => {
 }
 
 // ───────────── Clases reutilizables ─────────────
-const inp =
-  'clay-field h-11 w-full rounded-xl border border-[#b8c2d3] bg-white px-3 text-[15px] text-[#1b2a2f] placeholder:text-[#41515b] transition focus:border-[#233E47] focus:outline-none focus:ring-4 focus:ring-[#b4d0f8]/70 disabled:cursor-not-allowed disabled:bg-[#f1f4f0]'
-const ro =
-  'clay-field h-11 w-full rounded-xl border border-[#dbe2d0] bg-[#f1f4f0] px-3 text-[15px] font-semibold text-[#233E47]'
-const lbl = 'text-sm font-semibold text-[#233E47]'
-const card =
-  'clay-card flex w-full flex-col p-5 md:p-6'
-const btnP =
-  'clay-btn inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#233E47] px-5 text-[15px] font-bold text-white transition hover:bg-[#1a2f36] focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#91a5c9] disabled:cursor-not-allowed disabled:opacity-50'
-const btnS =
-  'clay-btn clay-btn-soft inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-[#233E47] bg-white px-5 text-[15px] font-bold text-[#233E47] transition hover:bg-[#eef3fb] focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#91a5c9] disabled:cursor-not-allowed disabled:opacity-50'
+const focoAnillo =
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-focus'
+const campo =
+  'h-10 w-full rounded-ctl border border-line-field bg-surface px-3 text-[15px] text-ink transition-colors placeholder:text-ink-muted focus:border-accent-focus focus:outline-none focus:ring-2 focus:ring-accent-focus disabled:cursor-not-allowed disabled:opacity-50 [color-scheme:light]'
+const btnPrimario = `inline-flex h-10 items-center justify-center rounded-ctl bg-accent px-4 text-[15px] font-semibold text-surface transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-50 ${focoAnillo}`
+const btnSecundario = `inline-flex h-10 items-center justify-center gap-2 rounded-ctl border border-line-field bg-surface px-4 text-[15px] font-medium text-ink transition-colors hover:bg-surface-inset disabled:cursor-not-allowed disabled:opacity-50 ${focoAnillo}`
+const btnPeligro = `inline-flex h-10 items-center justify-center rounded-ctl bg-error px-4 text-[15px] font-semibold text-surface transition-colors hover:bg-error/90 disabled:cursor-not-allowed disabled:opacity-50 ${focoAnillo}`
+const btnMini = `inline-flex h-8 items-center justify-center gap-1.5 rounded-tag border border-line-field bg-surface px-2.5 text-[13px] font-medium text-ink transition-colors hover:bg-surface-inset disabled:cursor-not-allowed disabled:opacity-50 ${focoAnillo}`
+const btnFila = `inline-flex h-8 items-center rounded-tag px-2 text-[13px] font-medium transition-colors ${focoAnillo}`
+const alertaBase = 'rounded-r-ctl border-l-[3px] px-4 py-3 text-[14px] leading-5'
+const alertaError = `${alertaBase} border-error bg-error-soft text-error`
+const alertaAviso = `${alertaBase} border-warn bg-warn-soft text-warn`
+const alertaExito = `${alertaBase} border-ok bg-ok-soft text-ok`
+const alertaInfo = `${alertaBase} border-accent bg-accent-soft text-accent`
 const th =
-  'whitespace-nowrap bg-[#eef2f6] px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-[#34434b]'
-const td =
-  'whitespace-nowrap border-t border-[#e3e8ee] px-3 py-2.5 text-sm text-[#1b2a2f]'
-// Tabla compacta de pases del estudiante: cabe sin scroll horizontal en columnas estrechas.
-const thPases =
-  'bg-[#eef2f6] px-2 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-[#34434b]'
-const tdPases =
-  'border-t border-[#e3e8ee] px-2 py-2 text-xs text-[#1b2a2f] align-top'
+  'sticky top-0 z-10 whitespace-nowrap border-b border-line bg-surface-head px-3 py-2.5 text-left text-[12px] font-semibold text-ink-soft'
+const td = 'border-b border-line-soft px-3 py-3 text-[14px] text-ink'
+const tagCls = 'inline-flex shrink-0 items-center rounded-tag px-2 py-0.5 text-[12px] font-semibold leading-4'
 const tipoCls = (tipo) =>
-  tipo === 'ENTRADA'
-    ? 'bg-[#ccd5ae] text-[#233E47]'
-    : 'bg-[#b4d0f8] text-[#233E47]'
+  tipo === 'ENTRADA' ? 'bg-tag-entrada text-shell' : 'bg-tag-salida text-shell'
 
 onMounted(() => {
   pasesApi.cargar(1)
+  enfocarBuscador()
   window.addEventListener('keydown', alPresionarTecla)
 })
 
@@ -929,455 +967,1012 @@ onBeforeUnmount(() => {
   derivadorAlta.cancelar()
   derivadorEdicion.cancelar()
   clearTimeout(temporizadorExito)
-  clearTimeout(temporizadorToast)
   clearTimeout(temporizadorBusqueda)
   window.removeEventListener('keydown', alPresionarTecla)
 })
 </script>
 
 <template>
-  <div class="pases-page -m-6 min-h-[calc(100vh-4rem)] p-6 md:-m-8 md:p-8">
-    <div class="pases-mesh" aria-hidden="true"></div>
-    <div class="relative z-10 mx-auto flex w-full max-w-[1600px] flex-col gap-6 font-sans text-[#1b2a2f]">
-      <!-- Bento grid: el formulario ocupa dos filas, las tarjetas laterales una y el historial todo el ancho -->
-      <div class="grid grid-cols-1 items-stretch gap-6 md:grid-cols-12">
-        <!-- ═══════════ SECCIÓN 1: Buscar estudiante y registrar pase ═══════════ -->
-        <section :class="[card, 'relative z-20 md:col-span-7 md:row-span-2']" aria-labelledby="t1">
-          <header class="mb-5">
-            <h2 id="t1" class="text-xl font-bold text-[#233E47]">Registrar pase</h2>
-            <p class="text-sm text-[#34434b]">Busca al estudiante y completa los datos del pase.</p>
-          </header>
+  <div
+    class="pases-planilla -m-6 min-h-[calc(100dvh-4rem)] bg-canvas px-6 py-6 font-ui text-ink selection:bg-accent-soft selection:text-ink md:-m-8 md:px-8 md:py-8"
+  >
+    <div class="mx-auto w-full max-w-[1320px]">
+      <header class="flex flex-wrap items-start justify-between gap-4">
+        <div class="min-w-0">
+          <p class="text-[12px] font-semibold uppercase tracking-[0.1em] text-ink-muted">
+            Pases
+          </p>
+          <h1 class="mt-1 text-2xl font-semibold leading-tight tracking-[-0.01em] text-ink">
+            Registro de pases
+          </h1>
+          <p class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-ink-muted">
+            <span>
+              <span class="font-data tabular-nums text-ink-soft">{{ api.total }}</span>
+              {{ api.total === 1 ? 'pase registrado' : 'pases registrados' }}
+            </span>
+            <span class="text-line" aria-hidden="true">·</span>
+            <span>
+              Límite de
+              <span class="font-data tabular-nums text-ink-soft">{{ LIMITE_PASES }}</span>
+              pases por tipo al mes
+            </span>
+          </p>
+        </div>
+      </header>
 
-        <form @submit.prevent="buscar" class="flex flex-wrap items-end gap-3">
-          <div class="min-w-[12rem] flex-1">
-            <label for="cedula" :class="lbl">Cédula, nombre o apellido</label>
-            <div class="relative mt-1.5">
-              <svg aria-hidden="true" class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#41515b]" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" />
-              </svg>
-              <input v-model="termino" id="cedula" type="search" autocomplete="off" autofocus placeholder="Buscar estudiante" class="clay-field h-12 w-full rounded-xl border-2 border-[#233E47] bg-white pl-11 pr-4 text-lg font-medium placeholder:text-[#41515b] focus:outline-none focus:ring-4 focus:ring-[#b4d0f8]/70"/>
-              <!-- Desplegable: flota sobre el formulario sin aumentar su altura. -->
-              <ul v-if="resultados.length" class="absolute left-0 right-0 top-full z-30 mt-2 max-h-[19rem] divide-y divide-[#e3e8ee] overflow-y-auto rounded-xl border border-[#e3e8ee] bg-white shadow-xl">
-                <li v-for="r in resultados" :key="r.id">
-                  <button type="button" class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-[#eef3fb]" @click="seleccionarEstudiante(r)">
-                    <span class="min-w-0">
-                      <span class="line-clamp-2 text-sm font-semibold text-[#1b2a2f]">{{ nomEst(r) }}</span>
-                      <span class="block truncate text-xs text-[#34434b]">{{ fmtCedula(r.cedula) }} · {{ gradoSeccion(r) }} · {{ etiquetaNivel(r.nivel) }}</span>
-                    </span>
-                    <span class="shrink-0 text-xs font-semibold text-[#3454c5]">Seleccionar</span>
-                  </button>
-                </li>
-              </ul>
+      <div class="mt-5 border-b border-line" role="tablist" aria-label="Secciones de pases">
+        <div class="flex gap-5">
+          <button
+            id="pases-tab-registrar"
+            type="button"
+            role="tab"
+            aria-controls="pases-panel-registrar"
+            :aria-selected="tabActiva === 'registrar'"
+            :tabindex="tabActiva === 'registrar' ? 0 : -1"
+            class="-mb-px inline-flex h-11 items-center border-b-2 text-[14px] font-medium transition-colors"
+            :class="[
+              focoAnillo,
+              tabActiva === 'registrar'
+                ? 'border-accent text-accent'
+                : 'border-transparent text-ink-muted hover:text-ink',
+            ]"
+            @click="cambiarTab('registrar')"
+            @keydown="navegarTabs"
+          >
+            Registrar
+          </button>
+          <button
+            id="pases-tab-historial"
+            type="button"
+            role="tab"
+            aria-controls="pases-panel-historial"
+            :aria-selected="tabActiva === 'historial'"
+            :tabindex="tabActiva === 'historial' ? 0 : -1"
+            class="-mb-px inline-flex h-11 items-center gap-2 border-b-2 text-[14px] font-medium transition-colors"
+            :class="[
+              focoAnillo,
+              tabActiva === 'historial'
+                ? 'border-accent text-accent'
+                : 'border-transparent text-ink-muted hover:text-ink',
+            ]"
+            @click="cambiarTab('historial')"
+            @keydown="navegarTabs"
+          >
+            Historial
+            <span class="font-data text-[12px] tabular-nums text-ink-muted">{{ api.total }}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ═══════════ Pestaña Registrar ═══════════ -->
+      <section
+        v-if="tabActiva === 'registrar'"
+        id="pases-panel-registrar"
+        role="tabpanel"
+        aria-labelledby="pases-tab-registrar"
+        class="mt-6"
+      >
+        <!-- Buscador protagonista -->
+        <div class="relative z-20 rounded-ctl border border-line bg-surface p-4 md:p-5">
+          <form @submit.prevent="buscar">
+            <label
+              for="pases-busqueda"
+              class="block text-[12px] font-semibold text-ink-soft"
+            >
+              Estudiante
+            </label>
+            <div class="mt-1.5 flex flex-col gap-2 lg:flex-row lg:items-center">
+              <div class="relative min-w-0 flex-1">
+                <MagnifyingGlassIcon
+                  class="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  id="pases-busqueda"
+                  ref="busquedaRef"
+                  v-model="termino"
+                  type="search"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="Cédula, nombre o apellido"
+                  class="h-12 w-full rounded-ctl border border-line-field bg-surface pl-11 pr-3 text-[16px] text-ink transition-colors placeholder:text-ink-muted focus:border-accent-focus focus:outline-none focus:ring-2 focus:ring-accent-focus [&::-webkit-search-cancel-button]:appearance-none"
+                  :aria-describedby="estudiante ? undefined : 'pases-ayuda'"
+                />
+                <ul
+                  v-if="resultados.length"
+                  class="absolute left-0 right-0 top-full z-30 mt-2 max-h-[19rem] divide-y divide-line-soft overflow-y-auto rounded-ctl border border-line bg-surface shadow-[0_8px_24px_rgba(27,42,47,0.18)]"
+                >
+                  <li v-for="r in resultados" :key="r.id">
+                    <button
+                      type="button"
+                      class="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-surface-inset focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-focus"
+                      @click="seleccionarEstudiante(r)"
+                    >
+                      <span class="min-w-0">
+                        <span class="block truncate text-[14px] font-medium text-ink">
+                          {{ nomEst(r) }}
+                        </span>
+                        <span class="mt-0.5 block truncate text-[12px] text-ink-muted">
+                          <span class="font-data tabular-nums">{{ fmtCedula(r.cedula) }}</span>
+                          · {{ gradoSeccion(r) }} · {{ etiquetaNivel(r.nivel) }}
+                        </span>
+                      </span>
+                      <span class="shrink-0 text-[12px] font-semibold text-accent">Seleccionar</span>
+                    </button>
+                  </li>
+                </ul>
+              </div>
+
+              <div class="flex shrink-0 gap-2">
+                <button type="submit" :class="btnSecundario" class="!h-12" :disabled="buscando">
+                  {{ buscando ? 'Buscando…' : 'Buscar' }}
+                </button>
+                <button
+                  v-if="estudiante || termino"
+                  type="button"
+                  :class="btnSecundario"
+                  class="!h-12"
+                  @click="nuevaBusqueda"
+                >
+                  {{ estudiante ? 'Cambiar' : 'Limpiar' }}
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <p v-if="!estudiante" id="pases-ayuda" class="mt-2 text-[13px] leading-5 text-ink-muted">
+            Busca por cédula, nombre o apellido. Al seleccionar verás la ficha del estudiante y
+            sus pases del mes.
+          </p>
+          <p v-if="errorBusqueda" role="alert" :class="[alertaError, 'mt-3']">
+            {{ errorBusqueda }}
+          </p>
+        </div>
+
+        <!-- Ficha del estudiante -->
+        <div v-if="estudiante" class="mt-6 rounded-ctl border border-line bg-surface">
+          <div
+            class="grid grid-cols-1 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]"
+          >
+            <div class="min-w-0 p-4 md:p-5">
+              <p class="text-[12px] font-semibold text-ink-muted">Estudiante</p>
+              <p class="mt-1 text-[16px] font-semibold leading-6 text-ink">
+                {{ nomEst(estudiante) }}
+              </p>
+              <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-ink-soft">
+                <span class="font-data tabular-nums">{{ fmtCedula(estudiante.cedula) }}</span>
+                <span class="text-line" aria-hidden="true">·</span>
+                <span>{{ gradoSeccion(estudiante) }}</span>
+                <span class="text-line" aria-hidden="true">·</span>
+                <span>{{ etiquetaNivel(estudiante.nivel) }}</span>
+              </p>
+            </div>
+
+            <div class="min-w-0 border-t border-line-soft p-4 md:border-l md:border-t-0 md:p-5">
+              <p class="text-[12px] font-semibold text-ink-muted">Representante</p>
+              <p
+                v-if="representante.cargando"
+                class="mt-1 text-[13px] text-ink-muted"
+                role="status"
+              >
+                Cargando representante…
+              </p>
+              <p v-else-if="representante.error" class="mt-1 text-[13px] text-error">
+                {{ representante.error }}
+              </p>
+              <template v-else-if="representante.datos">
+                <p class="mt-1 truncate text-[15px] font-medium text-ink">
+                  {{ nomPersona(representante.datos) }}
+                </p>
+                <p class="mt-0.5 flex items-baseline gap-2 text-[13px] text-ink-soft">
+                  <span>Teléfono</span>
+                  <span class="font-data tabular-nums text-ink">
+                    {{ representante.datos.telefono || '—' }}
+                  </span>
+                </p>
+              </template>
+              <p v-else class="mt-1 text-[13px] text-ink-muted">
+                {{
+                  estudiante.idRepresentante
+                    ? 'No se pudo cargar el representante.'
+                    : 'Sin representante registrado.'
+                }}
+              </p>
+            </div>
+
+            <div class="min-w-0 border-t border-line-soft p-4 md:border-l md:border-t-0 md:p-5">
+              <p class="text-[12px] font-semibold text-ink-muted">
+                Pases de {{ textoTipo }} este mes
+              </p>
+              <p
+                class="mt-1 font-data text-2xl font-semibold leading-[1.1] tabular-nums"
+                :class="tonoContador.texto"
+              >
+                {{ pasesDelTipoMes }}
+                <span class="text-[14px] font-normal text-ink-muted">de {{ LIMITE_PASES }}</span>
+              </p>
+              <div class="mt-2 flex max-w-[160px] gap-1" aria-hidden="true">
+                <span
+                  v-for="n in LIMITE_PASES"
+                  :key="n"
+                  class="h-2 flex-1"
+                  :class="n <= pasesDelTipoMes ? tonoContador.segmento : 'bg-line-soft'"
+                ></span>
+              </div>
+              <p
+                class="mt-2 text-[12px] leading-4"
+                :class="tonoContador.texto"
+                role="status"
+                aria-live="polite"
+              >
+                {{ contadorTexto }}
+              </p>
             </div>
           </div>
-          <div class="flex shrink-0 gap-2">
-            <button type="submit" :class="btnP" class="!h-12" :disabled="buscando">
-              {{ buscando ? 'Buscando…' : 'Buscar' }}
-            </button>
-            <button v-if="estudiante || termino" type="button" @click="nuevaBusqueda" :class="btnS" class="!h-12">Limpiar</button>
-          </div>
-        </form>
-
-        <p v-if="errorBusqueda" role="alert" class="mt-3 rounded-xl bg-[#fbd5d2] px-4 py-3 text-sm font-semibold text-[#8a1c14]">{{ errorBusqueda }}</p>
-        <p v-if="error" role="alert" class="mt-3 rounded-xl bg-[#fbd5d2] px-4 py-3 text-sm font-semibold text-[#8a1c14]">{{ error }}</p>
-        <p v-if="exito" role="status" class="mt-3 rounded-xl bg-[#ccd5ae] px-4 py-3 text-sm font-semibold text-[#233E47]">✔ {{ exito }}</p>
-
-        <div v-if="estudiante && nivelAlerta === 'warn'" class="mt-3 rounded-xl bg-[#fdebc0] px-4 py-3 text-sm font-semibold text-[#6b4200]">
-          Advertencia: lleva {{ pasesDelTipoMes }} pases de {{ tipoLabel(form.tipo).toLowerCase() }} este mes. El próximo necesitará autorización de un directivo.
-        </div>
-        <div v-else-if="estudiante && pasesDelTipoMes === 1" class="mt-3 rounded-xl bg-[#eef3fb] px-4 py-3 text-sm font-semibold text-[#233E47]">
-          Este será el segundo pase de {{ tipoLabel(form.tipo).toLowerCase() }} del mes. Después le quedará solo 1 de los {{ LIMITE_PASES }} permitidos.
         </div>
 
-        <form @submit.prevent="registrar" class="mt-6">
-          <fieldset :disabled="!estudiante || guardando" class="flex flex-col gap-5 disabled:opacity-60">
-            <legend class="sr-only">Datos del pase</legend>
-            <div class="grid gap-4 md:grid-cols-2">
-              <div class="md:col-span-2">
-                <label for="nombre" :class="lbl">Nombre y apellido del estudiante</label>
-                <input id="nombre" :value="estudiante ? nomEst(estudiante) : ''" placeholder="Se completa al buscar" readonly :class="[ro, 'mt-1.5']"/>
-              </div>
-              <div>
-                <label for="grado" :class="lbl">Grado y sección</label>
-                <input id="grado" :value="estudiante ? gradoSeccion(estudiante) : ''" placeholder="—" readonly :class="[ro, 'mt-1.5']"/>
-              </div>
-              <div>
-                <label for="nivel" :class="lbl">Nivel</label>
-                <input id="nivel" :value="estudiante ? etiquetaNivel(estudiante.nivel) : ''" placeholder="—" readonly :class="[ro, 'mt-1.5']"/>
-              </div>
-            </div>
-
-            <fieldset>
-              <legend :class="lbl">Tipo y motivo</legend>
-              <div class="mt-1.5 flex flex-wrap items-center gap-x-6 gap-y-3">
-                <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Tipo de pase">
-                  <button
-                    v-for="t in TIPOS"
-                    :key="t"
-                    type="button"
-                    class="clay-tipo-btn"
-                    :class="{ 'is-active': form.tipo === t }"
-                    :aria-pressed="form.tipo === t"
-                    @click="form.tipo = t"
-                  >
-                    {{ tipoLabel(t) }}
-                  </button>
-                </div>
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-l border-[#d5dbe6] pl-6 max-sm:border-0 max-sm:pl-0">
-                  <label v-for="mo in motivosDelTipo" :key="mo" class="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-[#34434b]">
-                    <input type="radio" name="motivo" :value="mo" v-model="form.motivo" class="clay-radio" required/>
-                    <span>{{ mo }}</span>
-                  </label>
-                </div>
-              </div>
-            </fieldset>
-
-            <div class="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label for="fecha" :class="lbl">Fecha</label>
-                <input v-model="form.fecha" id="fecha" type="date" required :class="[inp, 'mt-1.5']"/>
-              </div>
-              <div>
-                <label for="hora" :class="lbl">Hora</label>
-                <input v-model="form.hora" id="hora" type="time" required :class="[inp, 'mt-1.5']"/>
-              </div>
-            </div>
-
-            <!-- Asignatura y docente se derivan del horario o del titular de
-                 la sección; no se editan a mano. -->
-            <div>
-              <span :class="lbl">
-                Asignatura y docente
-                <span class="font-normal text-[#41515b]">(automático)</span>
-              </span>
-              <div class="mt-1.5 grid min-h-[3.5rem] gap-x-6 gap-y-1 rounded-xl border border-[#dbe2d0] bg-[#f1f4f0] px-3 py-2.5 text-[15px] lg:grid-cols-2" aria-live="polite">
-                <p v-if="!estudiante" class="text-sm text-[#41515b] lg:col-span-2">Se completa al buscar al estudiante.</p>
-                <p v-else-if="derivado.cargando" class="text-sm text-[#34434b] lg:col-span-2">Consultando el horario…</p>
-                <template v-else-if="derivado.encontrado && derivado.origen === 'HORARIO'">
-                  <p class="font-semibold text-[#233E47]">{{ derivado.asignatura || 'Asignatura sin nombre' }}</p>
-                  <p class="text-sm text-[#34434b]">
-                    {{ derivado.docente || 'Docente sin nombre' }}
-                    <span v-if="derivado.bloque"> · {{ derivado.bloque }}</span>
-                    <span v-if="derivado.horaInicio && derivado.horaFin"> ({{ derivado.horaInicio }}–{{ derivado.horaFin }})</span>
-                  </p>
-                </template>
-                <template v-else-if="derivado.encontrado && derivado.origen === 'TITULAR'">
-                  <p class="font-semibold text-[#233E47]">{{ derivado.docente || 'Docente sin nombre' }}</p>
-                  <p class="text-sm text-[#34434b]">Docente titular de la sección · Escuela</p>
-                </template>
-                <template v-else-if="derivado.error">
-                  <p class="text-sm font-semibold text-[#8a1c14]">{{ derivado.error }}</p>
-                  <p class="text-sm text-[#34434b]">El pase se puede registrar sin asignatura ni docente.</p>
-                  <button type="button" class="mt-1 text-sm font-semibold text-[#3454c5] hover:underline lg:col-span-2" @click="resolverAsignacion">Reintentar</button>
-                </template>
-                <p v-else-if="estudiante.nivel === 'ESCUELA'" class="text-sm text-[#34434b] lg:col-span-2">
-                  La sección no tiene docente titular; el pase se registrará sin docente.
-                </p>
-                <p v-else class="text-sm text-[#34434b] lg:col-span-2">
-                  Sin clase registrada para ese día y hora; el pase se registrará sin asignatura ni docente.
-                </p>
-              </div>
-            </div>
-
-            <!-- Solo se pide cuando el estudiante ya completó los 3 pases del mes. -->
-            <div v-if="requiereAutorizacion" class="grid gap-4 sm:grid-cols-2">
-              <div class="sm:col-span-2">
-                <label for="autoriza" :class="lbl">Autorizado por el directivo</label>
-                <input v-model="form.autorizador" id="autoriza" list="autoridades" placeholder="Nombre del directivo" required :class="[inp, 'mt-1.5']"/>
-              </div>
-            </div>
-
-            <button type="submit" :class="btnP" class="self-center" :disabled="guardando">
-              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M5 12l5 5L20 7" />
-              </svg>
-              {{ guardando ? 'Registrando…' : 'Registrar pase' }}
-            </button>
-          </fieldset>
-        </form>
-      </section>
-
-        <!-- ═══════════ SECCIÓN 2: Pases del estudiante ═══════════ -->
-        <section :class="[card, 'md:col-span-5']" aria-labelledby="t2">
-            <header class="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 id="t2" class="text-xl font-bold text-[#233E47]">Pases del estudiante</h2>
-                <p v-if="estudiante" class="text-sm text-[#34434b]">
-                  {{ nomEst(estudiante) }} · {{ fmtCedula(estudiante.cedula) }} · {{ gradoSeccion(estudiante) }} · {{ etiquetaNivel(estudiante.nivel) }}
-                </p>
-              </div>
-              <span v-if="estudiante" :class="['rounded-full px-3 py-1 text-sm font-bold', nivelCls[nivelAlerta]]">
-                Pases de {{ tipoLabel(form.tipo).toLowerCase() }} este mes: {{ pasesDelTipoMes }} de {{ LIMITE_PASES }}
-              </span>
+        <div v-if="estudiante" class="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+          <!-- Formulario compacto -->
+          <section
+            class="rounded-ctl border border-line bg-surface lg:col-span-7"
+            aria-labelledby="pases-form-titulo"
+          >
+            <header class="border-b border-line-soft px-4 py-3 md:px-5">
+              <h2 id="pases-form-titulo" class="text-base font-semibold text-ink">
+                Datos del pase
+              </h2>
             </header>
 
-            <div v-if="!estudiante" class="clay-inset flex min-h-[10rem] flex-1 flex-col items-center justify-center gap-2 rounded-xl bg-[#f3f6f1] px-4 py-8 text-center text-[#34434b]">
-              <svg aria-hidden="true" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#34434b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h3" />
-              </svg>
-              <p class="font-semibold text-[#233E47]">Aún no hay un estudiante seleccionado</p>
-              <p class="text-sm">Busca por cédula, nombre o apellido para ver sus pases.</p>
-            </div>
+            <form class="p-4 md:p-5" @submit.prevent="registrar">
+              <fieldset :disabled="guardando" class="flex flex-col gap-4 disabled:opacity-60">
+                <legend class="sr-only">Datos del pase</legend>
 
-            <div v-else class="flex min-h-0 flex-1 flex-col gap-3">
-          <!-- Pases del estudiante -->
-          <div class="flex min-h-0 min-w-0 flex-col">
-            <h3 class="mb-2 text-base font-bold text-[#233E47]">Pases registrados ({{ pasesEstudiante.length }})</h3>
+                <fieldset>
+                  <legend class="text-[12px] font-semibold text-ink-soft">Tipo y motivo</legend>
+                  <div class="mt-1.5 flex flex-wrap items-center gap-x-5 gap-y-3">
+                    <div class="flex flex-wrap gap-2" role="group" aria-label="Tipo de pase">
+                      <button
+                        v-for="t in TIPOS"
+                        :key="t"
+                        type="button"
+                        class="inline-flex h-10 min-w-[6rem] items-center justify-center rounded-ctl border px-3 text-[14px] font-medium transition-colors"
+                        :class="[
+                          focoAnillo,
+                          form.tipo === t
+                            ? 'border-accent bg-accent-soft text-accent'
+                            : 'border-line-field bg-surface text-ink-soft hover:bg-surface-inset',
+                        ]"
+                        :aria-pressed="form.tipo === t"
+                        @click="form.tipo = t"
+                      >
+                        {{ tipoLabel(t) }}
+                      </button>
+                    </div>
 
-            <p v-if="cargandoPasesEst" class="clay-inset flex flex-1 items-center justify-center rounded-xl bg-[#f3f6f1] px-4 py-8 text-center text-sm text-[#34434b]">Cargando pases…</p>
-            <p v-else-if="errorPasesEst" class="rounded-xl bg-[#fbd5d2] px-4 py-4 text-center text-sm font-semibold text-[#8a1c14]">{{ errorPasesEst }}</p>
-            <div v-else-if="pasesEstudiante.length" class="clay-inset min-h-0 flex-1 overflow-auto rounded-xl border border-[#e3e8ee]">
-              <table class="w-full table-fixed border-collapse">
-                <colgroup>
-                  <col class="w-[20%]" /><col class="w-[14%]" /><col class="w-[24%]" /><col class="w-[14%]" /><col class="w-[28%]" />
-                </colgroup>
-                <thead class="sticky top-0 z-10">
-                  <tr>
-                    <th :class="thPases">Fecha</th><th :class="thPases">Hora</th><th :class="thPases">Motivo</th><th :class="thPases">Tipo</th><th :class="[thPases, 'text-right']">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="p in pasesEstudiante" :key="p.id">
-                    <td :class="tdPases">{{ fmtFecha(p.fechaISO) }}</td>
-                    <td :class="tdPases">{{ p.hora || '—' }}</td>
-                    <td :class="tdPases">{{ p.motivo || '—' }}</td>
-                    <td :class="tdPases"><span :class="['inline-block rounded-full px-2 py-0.5 text-[11px] font-bold', tipoCls(p.tipo)]">{{ tipoLabel(p.tipo) }}</span></td>
-                    <td :class="[tdPases, 'text-right']">
-                      <div class="flex flex-wrap justify-end gap-x-2 gap-y-0.5 text-[11px] font-semibold">
-                        <button type="button" class="text-[#3454c5] hover:underline" @click="verPase(p)">Ver</button>
-                        <button type="button" class="text-[#233E47] hover:underline" @click="abrirEdicion(p)">Editar</button>
-                        <button type="button" class="text-[#8a1c14] hover:underline" @click="pedirBaja(p)">Eliminar</button>
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <p v-else class="clay-inset flex min-h-[8rem] flex-1 items-center justify-center rounded-xl bg-[#f3f6f1] px-4 py-8 text-center text-sm text-[#34434b]">Este estudiante aún no tiene pases registrados.</p>
-          </div>
-            </div>
+                    <div
+                      class="flex flex-wrap items-center gap-x-4 gap-y-2 sm:border-l sm:border-line sm:pl-5"
+                    >
+                      <label
+                        v-for="mo in motivosDelTipo"
+                        :key="mo"
+                        class="inline-flex cursor-pointer items-center gap-2 text-[14px] text-ink-soft"
+                      >
+                        <input
+                          type="radio"
+                          name="pases-motivo"
+                          :value="mo"
+                          v-model="form.motivo"
+                          class="h-4 w-4 accent-[#2c4a7a]"
+                          required
+                        />
+                        <span>{{ mo }}</span>
+                      </label>
+                    </div>
+                  </div>
+                </fieldset>
+
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label for="pases-fecha" class="block text-[12px] font-semibold text-ink-soft">
+                      Fecha
+                    </label>
+                    <input
+                      v-model="form.fecha"
+                      id="pases-fecha"
+                      type="date"
+                      required
+                      :class="campo"
+                      class="mt-1.5"
+                    />
+                  </div>
+                  <div>
+                    <label for="pases-hora" class="block text-[12px] font-semibold text-ink-soft">
+                      Hora
+                    </label>
+                    <input
+                      v-model="form.hora"
+                      id="pases-hora"
+                      type="time"
+                      required
+                      :class="campo"
+                      class="mt-1.5"
+                    />
+                  </div>
+                </div>
+
+                <!-- Asignatura y docente se derivan del horario o del titular de
+                     la sección; no se editan a mano. -->
+                <div>
+                  <span class="text-[12px] font-semibold text-ink-soft">
+                    Asignatura y docente
+                    <span class="font-normal text-ink-muted">(automático)</span>
+                  </span>
+                  <div
+                    class="mt-1.5 min-h-[3.5rem] rounded-ctl bg-surface-inset px-3 py-2.5 text-[14px]"
+                    aria-live="polite"
+                  >
+                    <p v-if="derivado.cargando" class="text-ink-muted">Consultando el horario…</p>
+                    <template v-else-if="derivado.encontrado && derivado.origen === 'HORARIO'">
+                      <p class="font-medium text-ink">
+                        {{ derivado.asignatura || 'Asignatura sin nombre' }}
+                      </p>
+                      <p class="text-[13px] text-ink-soft">
+                        {{ derivado.docente || 'Docente sin nombre' }}
+                        <span v-if="derivado.bloque"> · {{ derivado.bloque }}</span>
+                        <span v-if="derivado.horaInicio && derivado.horaFin">
+                          ({{ derivado.horaInicio }}–{{ derivado.horaFin }})
+                        </span>
+                      </p>
+                    </template>
+                    <template v-else-if="derivado.encontrado && derivado.origen === 'TITULAR'">
+                      <p class="font-medium text-ink">{{ derivado.docente || 'Docente sin nombre' }}</p>
+                      <p class="text-[13px] text-ink-soft">Docente titular de la sección · Escuela</p>
+                    </template>
+                    <template v-else-if="derivado.error">
+                      <p class="font-semibold text-error">{{ derivado.error }}</p>
+                      <p class="mt-0.5 text-[13px] text-ink-soft">
+                        El pase se puede registrar sin asignatura ni docente.
+                      </p>
+                      <button
+                        type="button"
+                        class="mt-1 text-[13px] font-semibold text-accent underline-offset-2 hover:underline"
+                        @click="resolverAsignacion"
+                      >
+                        Reintentar
+                      </button>
+                    </template>
+                    <p v-else-if="estudiante.nivel === 'ESCUELA'" class="text-[13px] text-ink-soft">
+                      La sección no tiene docente titular; el pase se registrará sin docente.
+                    </p>
+                    <p v-else class="text-[13px] text-ink-soft">
+                      Sin clase registrada para ese día y hora; el pase se registrará sin
+                      asignatura ni docente.
+                    </p>
+                  </div>
+                </div>
+              </fieldset>
+
+              <!-- Advertencia y acción, pegadas al botón de registrar -->
+              <div class="mt-4 border-t border-line-soft pt-4">
+                <div v-if="requiereAutorizacion" class="mb-3">
+                  <label
+                    for="pases-autorizador"
+                    class="block text-[12px] font-semibold text-ink-soft"
+                  >
+                    Autorizado por el directivo
+                  </label>
+                  <input
+                    v-model="form.autorizador"
+                    id="pases-autorizador"
+                    placeholder="Nombre del directivo"
+                    required
+                    :disabled="guardando"
+                    :class="campo"
+                    class="mt-1.5"
+                  />
+                </div>
+
+                <div v-if="requiereAutorizacion" :class="alertaAviso" role="status">
+                  Lleva
+                  <span class="font-data tabular-nums">{{ pasesDelTipoMes }}</span>
+                  pases de {{ textoTipo }} este mes. Este pase necesita el nombre del directivo
+                  que lo autoriza.
+                </div>
+                <div v-else-if="nivelAlerta === 'warn'" :class="alertaAviso" role="status">
+                  Advertencia: lleva
+                  <span class="font-data tabular-nums">{{ pasesDelTipoMes }}</span>
+                  pases de {{ textoTipo }} este mes. Al registrar este serán
+                  <span class="font-data tabular-nums">{{ LIMITE_PASES }}</span
+                  >; el próximo necesitará autorización de un directivo.
+                </div>
+                <div v-else-if="pasesDelTipoMes === 1" :class="alertaInfo" role="status">
+                  Este será el segundo pase de {{ textoTipo }} del mes. Después quedará
+                  <span class="font-data tabular-nums">1</span>
+                  de los {{ LIMITE_PASES }} permitidos.
+                </div>
+
+                <p v-if="error" role="alert" :class="[alertaError, 'mt-3']">{{ error }}</p>
+                <p v-if="exito" role="status" :class="[alertaExito, 'mt-3']">{{ exito }}</p>
+
+                <div class="mt-4 flex justify-end">
+                  <button
+                    type="submit"
+                    :class="btnPrimario"
+                    class="w-full sm:w-auto"
+                    :disabled="guardando"
+                  >
+                    {{ guardando ? 'Registrando…' : 'Registrar pase' }}
+                  </button>
+                </div>
+              </div>
+            </form>
           </section>
 
-        <!-- ═══════════ SECCIÓN 3: Datos del representante ═══════════ -->
-        <section :class="[card, 'md:col-span-5']" aria-labelledby="rep-titulo">
-            <header class="mb-5">
-              <h2 id="rep-titulo" class="text-xl font-bold text-[#233E47]">Datos del representante</h2>
-              <p v-if="estudiante" class="text-sm text-[#34434b]">{{ nomEst(estudiante) }}</p>
+          <!-- Pases del estudiante, como lista cronológica -->
+          <section
+            class="rounded-ctl border border-line bg-surface lg:col-span-5"
+            aria-labelledby="pases-lista-titulo"
+          >
+            <header class="flex items-center justify-between gap-3 border-b border-line-soft px-4 py-3">
+              <h2 id="pases-lista-titulo" class="text-base font-semibold text-ink">
+                Pases del estudiante
+              </h2>
+              <span class="font-data text-[12px] tabular-nums text-ink-muted">
+                {{ pasesEstudiante.length }}
+              </span>
             </header>
 
-            <div v-if="!estudiante" class="clay-inset flex min-h-[8rem] flex-1 flex-col items-center justify-center gap-2 rounded-xl bg-[#f3f6f1] px-4 py-8 text-center text-[#34434b]">
-              <svg aria-hidden="true" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#34434b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
-              </svg>
-              <p class="font-semibold text-[#233E47]">Aún no hay un estudiante seleccionado</p>
-              <p class="text-sm">Busca por cédula, nombre o apellido para ver los datos de su representante.</p>
+            <div v-if="cargandoPasesEst" class="space-y-3 px-4 py-4" aria-hidden="true">
+              <div v-for="n in 4" :key="n" class="flex items-center gap-3">
+                <div class="h-3 w-16 animate-pulse rounded-tag bg-line-soft motion-reduce:animate-none"></div>
+                <div class="h-3 flex-1 animate-pulse rounded-tag bg-line-soft motion-reduce:animate-none"></div>
+                <div class="h-3 w-10 animate-pulse rounded-tag bg-line-soft motion-reduce:animate-none"></div>
+              </div>
             </div>
 
-            <template v-else>
-              <p v-if="representante.cargando" class="clay-inset flex min-h-[8rem] flex-1 items-center justify-center rounded-xl bg-[#f3f6f1] px-4 py-6 text-center text-sm text-[#34434b]">Cargando representante…</p>
-              <p v-else-if="representante.error" class="rounded-xl bg-[#fbd5d2] px-4 py-4 text-center text-sm font-semibold text-[#8a1c14]">{{ representante.error }}</p>
-              <template v-else-if="representante.datos">
-              <div class="flex items-center gap-3">
-                <span class="grid h-14 w-14 flex-none place-items-center rounded-full bg-[#b4d0f8] text-lg font-bold text-[#233E47]">
-                  {{ iniciales(nomPersona(representante.datos)) }}
-                </span>
-                <div>
-                  <p class="font-bold text-[#1b2a2f]">{{ nomPersona(representante.datos) }}</p>
-                  <span class="mt-0.5 inline-block rounded-full bg-[#ccd5ae] px-2.5 py-0.5 text-xs font-bold text-[#233E47]">Representante</span>
-                </div>
-              </div>
-              <dl class="mt-4 grid grid-cols-1 gap-4 text-sm">
-                <div>
-                  <dt class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Teléfono</dt>
-                  <dd class="mt-1">{{ representante.datos.telefono || '—' }}</dd>
-                </div>
-              </dl>
-            </template>
-            <p v-else class="clay-inset flex min-h-[8rem] flex-1 items-center justify-center rounded-xl bg-[#f3f6f1] px-4 py-6 text-center text-sm text-[#34434b]">
-              {{ estudiante.idRepresentante ? 'No se pudo cargar el representante.' : 'El estudiante no tiene un representante registrado.' }}
-            </p>
-            </template>
-        </section>
+            <div v-else-if="errorPasesEst" class="px-4 py-5">
+              <p :class="alertaError">{{ errorPasesEst }}</p>
+              <button
+                type="button"
+                class="mt-2 text-[13px] font-semibold text-accent underline-offset-2 hover:underline"
+                @click="cargarPasesEstudiante(estudiante.id)"
+              >
+                Reintentar
+              </button>
+            </div>
 
-        <!-- ═══════════ SECCIÓN 4: Historial completo ═══════════ -->
-        <section :class="[card, 'md:col-span-12']" aria-labelledby="t3">
-        <header class="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 id="t3" class="text-xl font-bold text-[#233E47]">Historial de pases</h2>
-            <p class="text-sm text-[#34434b]">
-              {{ totalFiltrado }} {{ totalFiltrado === 1 ? 'pase' : 'pases' }} registrados
-              <span v-if="cargando"> · actualizando…</span>
+            <ol
+              v-else-if="pasesEstudiante.length"
+              class="max-h-[430px] overflow-y-auto [&>li:last-child]:border-b-0"
+            >
+              <li
+                v-for="p in pasesEstudiante"
+                :key="p.id"
+                class="flex flex-col gap-2 border-b border-line-soft px-4 py-3"
+              >
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <div class="flex w-[8.5rem] shrink-0 items-baseline gap-2">
+                    <span class="font-data text-[12px] tabular-nums text-ink">
+                      {{ fmtFecha(p.fechaISO) }}
+                    </span>
+                    <span class="font-data text-[11px] tabular-nums text-ink-muted">
+                      {{ p.hora || '—' }}
+                    </span>
+                  </div>
+
+                  <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                    <span :class="[tagCls, tipoCls(p.tipo)]">{{ tipoLabel(p.tipo) }}</span>
+                    <span class="min-w-0 text-[13px] leading-5 text-ink-soft">
+                      {{ p.motivo || '—' }}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    :class="[btnFila, 'text-accent hover:bg-accent-soft']"
+                    :aria-label="'Ver el pase del ' + fmtFecha(p.fechaISO)"
+                    @click="verPase(p)"
+                  >
+                    Ver
+                  </button>
+                  <button
+                    type="button"
+                    :class="[btnFila, 'text-ink-soft hover:bg-surface-inset']"
+                    :aria-label="'Editar el pase del ' + fmtFecha(p.fechaISO)"
+                    @click="abrirEdicion(p)"
+                  >
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    :class="[btnFila, 'text-error hover:bg-error-soft']"
+                    :aria-label="'Eliminar el pase del ' + fmtFecha(p.fechaISO)"
+                    @click="pedirBaja(p)"
+                  >
+                    Eliminar
+                  </button>
+                </div>
+              </li>
+            </ol>
+
+            <p v-else class="px-4 py-12 text-center text-[13px] leading-5 text-ink-muted">
+              Este estudiante aún no tiene pases registrados.
+            </p>
+          </section>
+        </div>
+      </section>
+
+      <!-- ═══════════ Pestaña Historial ═══════════ -->
+      <section
+        v-else
+        id="pases-panel-historial"
+        role="tabpanel"
+        aria-labelledby="pases-tab-historial"
+        class="mt-6"
+      >
+        <div class="rounded-ctl border border-line bg-surface">
+          <header
+            class="flex flex-wrap items-start justify-between gap-3 border-b border-line-soft px-4 py-3 md:px-5"
+          >
+            <div>
+              <h2 class="text-base font-semibold text-ink">Historial de pases</h2>
+              <p class="mt-0.5 text-[13px] text-ink-muted">
+                Consulta por estudiante, tipo o motivo.
+              </p>
+            </div>
+            <button
+              type="button"
+              :class="btnSecundario"
+              :disabled="api.loading"
+              @click="refrescarHistorial"
+            >
+              <ArrowPathIcon
+                class="h-[18px] w-[18px]"
+                :class="{ 'animate-spin motion-reduce:animate-none': api.loading }"
+                aria-hidden="true"
+              />
+              {{ api.loading ? 'Actualizando…' : 'Actualizar' }}
+            </button>
+          </header>
+
+          <p v-if="exito" role="status" :class="[alertaExito, 'mx-4 mt-4 md:mx-5']">
+            {{ exito }}
+          </p>
+
+          <div
+            class="grid grid-cols-1 gap-3 border-b border-line-soft p-4 sm:grid-cols-2 md:p-5 xl:grid-cols-[minmax(240px,1fr)_180px_220px_auto] xl:items-end"
+          >
+            <div class="min-w-0">
+              <label
+                for="pases-filtro-texto"
+                class="block text-[12px] font-semibold text-ink-soft"
+              >
+                Estudiante
+              </label>
+              <div class="relative mt-1.5">
+                <MagnifyingGlassIcon
+                  class="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  id="pases-filtro-texto"
+                  ref="filtroTextoRef"
+                  v-model="filtroTexto"
+                  type="search"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="Nombre o cédula"
+                  :class="campo"
+                  class="pl-9 [&::-webkit-search-cancel-button]:appearance-none"
+                />
+              </div>
+            </div>
+
+            <div class="min-w-0">
+              <label for="pases-filtro-tipo" class="block text-[12px] font-semibold text-ink-soft">
+                Tipo
+              </label>
+              <div class="relative mt-1.5">
+                <select
+                  id="pases-filtro-tipo"
+                  v-model="filtroTipo"
+                  :class="campo"
+                  class="appearance-none pr-9"
+                >
+                  <option value="">Todos los tipos</option>
+                  <option v-for="t in TIPOS" :key="t" :value="t">{{ tipoLabel(t) }}</option>
+                </select>
+                <ChevronDownIcon
+                  class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
+
+            <div class="min-w-0">
+              <label for="pases-filtro-motivo" class="block text-[12px] font-semibold text-ink-soft">
+                Motivo
+              </label>
+              <div class="relative mt-1.5">
+                <select
+                  id="pases-filtro-motivo"
+                  v-model="filtroMotivo"
+                  :class="campo"
+                  class="appearance-none pr-9"
+                >
+                  <option value="">Todos los motivos</option>
+                  <option v-for="mo in motivosTodos" :key="mo" :value="mo">{{ mo }}</option>
+                </select>
+                <ChevronDownIcon
+                  class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
+
+            <div v-if="hayFiltrosHistorial" class="flex xl:justify-end">
+              <button
+                type="button"
+                :class="btnSecundario"
+                class="w-full sm:w-auto"
+                @click="limpiarFiltrosHistorial"
+              >
+                Limpiar filtros
+              </button>
+            </div>
+          </div>
+
+          <div
+            class="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft bg-surface-inset px-4 py-2 md:px-5"
+          >
+            <p class="text-[13px] text-ink-muted" role="status" aria-live="polite">
+              <span v-if="cargando && datos.pases.length" class="font-medium text-ink">
+                Actualizando…
+              </span>
+              <span v-else-if="cargando" class="font-medium text-ink">Cargando pases…</span>
+              <span v-else-if="totalFiltrado">
+                Mostrando
+                <span class="font-data tabular-nums text-ink-soft">{{ desde }}–{{ hasta }}</span>
+                de
+                <span class="font-data tabular-nums text-ink-soft">{{ totalFiltrado }}</span>
+              </span>
+              <span v-else>Sin registros</span>
+            </p>
+
+            <label class="flex items-center gap-2 text-[12px] text-ink-muted">
+              Filas por página
+              <span class="relative inline-flex">
+                <select
+                  v-model.number="api.size"
+                  class="h-10 appearance-none rounded-tag border border-line-field bg-surface pl-2.5 pr-8 font-data text-[13px] tabular-nums text-ink transition-colors focus:border-accent-focus focus:outline-none focus:ring-2 focus:ring-accent-focus"
+                >
+                  <option :value="10">10</option>
+                  <option :value="25">25</option>
+                  <option :value="50">50</option>
+                  <option :value="100">100</option>
+                </select>
+                <ChevronDownIcon
+                  class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+              </span>
+            </label>
+          </div>
+
+          <div v-if="api.error && datos.pases.length" class="p-4">
+            <p :class="alertaError">
+              <span class="font-semibold">Error de consulta.</span> {{ api.error }}
             </p>
           </div>
-        </header>
 
-      <div class="mb-4 grid gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.3fr)]">
-        <input v-model="filtroTexto" type="search" aria-label="Buscar por estudiante o cédula" placeholder="Buscar por estudiante o cédula" :class="inp" />
-        <select v-model="filtroTipo" aria-label="Filtrar por tipo" :class="inp">
-          <option value="">Todos los tipos</option>
-          <option v-for="t in TIPOS" :key="t" :value="t">{{ tipoLabel(t) }}</option>
-        </select>
-        <select v-model="filtroMotivo" aria-label="Filtrar por motivo" :class="inp">
-          <option value="">Todos los motivos</option>
-          <option v-for="mo in motivosTodos" :key="mo" :value="mo">{{ mo }}</option>
-        </select>
-      </div>
+          <p class="border-b border-line-soft px-4 py-1.5 text-[11px] text-ink-muted md:px-5 xl:hidden">
+            Desliza horizontalmente para ver todas las columnas.
+          </p>
 
-      <div class="clay-inset overflow-x-auto rounded-xl border border-[#e3e8ee]">
-        <table class="w-full border-collapse">
-          <thead>
-            <tr>
-              <th :class="th">Fecha</th><th :class="th">Hora</th><th :class="th">Estudiante</th><th :class="th">Motivo</th><th :class="th">Docente</th><th :class="th">Tipo</th><th :class="[th, 'text-right']">Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="p in filasPagina" :key="p.id" class="hover:bg-[#f6f9fe]">
-              <td :class="td">{{ fmtFecha(p.fechaISO) }}</td>
-              <td :class="td">{{ p.hora || '—' }}</td>
-              <td :class="[td, 'font-semibold']">{{ p.estudiante || '—' }}</td>
-              <td :class="td">{{ p.motivo }}</td>
-              <td :class="td">{{ p.docente || '—' }}</td>
-              <td :class="td"><span :class="['rounded-full px-2.5 py-0.5 text-xs font-bold', tipoCls(p.tipo)]">{{ tipoLabel(p.tipo) }}</span></td>
-              <td :class="[td, 'text-right']">
-                <div class="flex justify-end gap-3">
-                  <button type="button" class="font-semibold text-[#3454c5] hover:underline" @click="verPase(p)">Ver</button>
-                  <button type="button" class="font-semibold text-[#233E47] hover:underline" @click="abrirEdicion(p)">Editar</button>
-                  <button type="button" class="font-semibold text-[#8a1c14] hover:underline" @click="pedirBaja(p)">Eliminar</button>
-                </div>
-              </td>
-            </tr>
-            <tr v-if="!filasPagina.length">
-              <td colspan="7" class="px-4 py-10 text-center text-sm text-[#34434b]">
-                <span v-if="buscandoTodos">Cargando la lista para filtrar…</span>
-                <span v-else-if="api.error" class="font-semibold text-[#8a1c14]">{{ api.error }}</span>
-                <span v-else-if="filtrando">No hay pases que coincidan con los filtros.</span>
-                <span v-else>Todavía no hay pases registrados.</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+          <div class="overflow-x-auto" :aria-busy="cargando">
+            <table class="w-full min-w-[920px] border-collapse text-left">
+              <caption class="sr-only">
+                Pases registrados. Columnas: fecha, hora, estudiante, motivo, docente, tipo y
+                acciones.
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col" :class="th">Fecha</th>
+                  <th scope="col" :class="th">Hora</th>
+                  <th scope="col" :class="th">Estudiante</th>
+                  <th scope="col" :class="th">Motivo</th>
+                  <th scope="col" :class="th">Docente</th>
+                  <th scope="col" :class="th">Tipo</th>
+                  <th scope="col" :class="[th, 'text-right']">Acciones</th>
+                </tr>
+              </thead>
 
-      <footer class="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-[#34434b]">
-        <div class="flex flex-wrap items-center gap-3">
-          <span>Mostrando {{ desde }}–{{ hasta }} de {{ totalFiltrado }}</span>
-          <label class="flex items-center gap-2">
-            Por página
-            <select v-model.number="api.size" :class="[inp, '!h-10 !w-auto']" aria-label="Registros por página">
-              <option v-for="n in [10, 25, 50, 100]" :key="n" :value="n">{{ n }}</option>
-            </select>
-          </label>
+              <tbody v-if="cargando && !datos.pases.length" aria-hidden="true">
+                <tr v-for="fila in 7" :key="fila" class="border-b border-line-soft">
+                  <td v-for="col in 7" :key="col" class="px-3 py-[15px]">
+                    <div
+                      class="h-3 w-3/4 animate-pulse rounded-tag bg-line-soft motion-reduce:animate-none"
+                    ></div>
+                  </td>
+                </tr>
+              </tbody>
+
+              <tbody v-else class="[&>tr:last-child>td]:border-b-0">
+                <tr
+                  v-for="p in filasPagina"
+                  :key="p.id"
+                  class="transition-colors hover:bg-surface-inset"
+                >
+                  <td :class="td" class="whitespace-nowrap">
+                    <span class="font-data text-[12px] tabular-nums">{{ fmtFecha(p.fechaISO) }}</span>
+                  </td>
+                  <td :class="td" class="whitespace-nowrap">
+                    <span class="font-data text-[12px] tabular-nums text-ink-soft">
+                      {{ p.hora || '—' }}
+                    </span>
+                  </td>
+                  <td :class="td">
+                    <span class="block max-w-[240px] truncate font-medium" :title="p.estudiante">
+                      {{ p.estudiante || '—' }}
+                    </span>
+                  </td>
+                  <td :class="td">
+                    <span class="block max-w-[220px] truncate" :title="p.motivo">
+                      {{ p.motivo || '—' }}
+                    </span>
+                  </td>
+                  <td :class="td">
+                    <span class="block max-w-[200px] truncate text-ink-soft" :title="p.docente">
+                      {{ p.docente || '—' }}
+                    </span>
+                  </td>
+                  <td :class="td">
+                    <span :class="[tagCls, tipoCls(p.tipo)]">{{ tipoLabel(p.tipo) }}</span>
+                  </td>
+                  <td :class="[td, 'text-right']">
+                    <div class="flex justify-end gap-1">
+                      <button
+                        type="button"
+                        :class="[btnFila, 'text-accent hover:bg-accent-soft']"
+                        :aria-label="'Ver el pase del ' + fmtFecha(p.fechaISO)"
+                        @click="verPase(p)"
+                      >
+                        Ver
+                      </button>
+                      <button
+                        type="button"
+                        :class="[btnFila, 'text-ink-soft hover:bg-surface-inset']"
+                        :aria-label="'Editar el pase del ' + fmtFecha(p.fechaISO)"
+                        @click="abrirEdicion(p)"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        :class="[btnFila, 'text-error hover:bg-error-soft']"
+                        :aria-label="'Eliminar el pase del ' + fmtFecha(p.fechaISO)"
+                        @click="pedirBaja(p)"
+                      >
+                        Eliminar
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+
+                <tr v-if="!filasPagina.length">
+                  <td colspan="7" class="px-4 py-14">
+                    <div class="mx-auto max-w-[480px] text-center">
+                      <template v-if="buscandoTodos">
+                        <p class="text-[15px] font-semibold text-ink">Cargando la lista…</p>
+                        <p class="mt-1 text-[13px] leading-5 text-ink-muted">
+                          Preparando los pases para aplicar el filtro.
+                        </p>
+                      </template>
+                      <template v-else-if="api.error">
+                        <p class="text-[15px] font-semibold text-ink">
+                          No se pudo cargar el historial
+                        </p>
+                        <p class="mt-1 text-[13px] leading-5 text-ink-muted">{{ api.error }}</p>
+                        <button
+                          type="button"
+                          :class="btnSecundario"
+                          class="mt-4"
+                          @click="refrescarHistorial"
+                        >
+                          Reintentar
+                        </button>
+                      </template>
+                      <template v-else-if="hayFiltrosHistorial">
+                        <p class="text-[15px] font-semibold text-ink">
+                          No hay pases con estos filtros
+                        </p>
+                        <p class="mt-1 text-[13px] leading-5 text-ink-muted">
+                          Prueba con otro estudiante, tipo o motivo.
+                        </p>
+                        <button
+                          type="button"
+                          :class="btnSecundario"
+                          class="mt-4"
+                          @click="limpiarFiltrosHistorial"
+                        >
+                          Limpiar filtros
+                        </button>
+                      </template>
+                      <template v-else>
+                        <p class="text-[15px] font-semibold text-ink">
+                          Todavía no hay pases registrados
+                        </p>
+                        <p class="mt-1 text-[13px] leading-5 text-ink-muted">
+                          Los pases que se registren aparecerán aquí.
+                        </p>
+                      </template>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <footer
+            class="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft px-4 py-3 md:px-5"
+          >
+            <p class="font-data text-[12px] tabular-nums text-ink-muted">
+              Página {{ pg }} de {{ totalPaginas }}
+            </p>
+
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                :class="btnSecundario"
+                :disabled="pg === 1 || api.loading"
+                @click="irPagina(pg - 1)"
+              >
+                <ChevronLeftIcon class="h-4 w-4" aria-hidden="true" />
+                <span class="hidden sm:inline">Anterior</span>
+                <span class="sr-only sm:hidden">Página anterior</span>
+              </button>
+              <button
+                type="button"
+                :class="btnSecundario"
+                :disabled="pg === totalPaginas || api.loading"
+                @click="irPagina(pg + 1)"
+              >
+                <span class="hidden sm:inline">Siguiente</span>
+                <span class="sr-only sm:hidden">Página siguiente</span>
+                <ChevronRightIcon class="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </footer>
         </div>
-        <div class="flex items-center gap-2">
-          <span>Página {{ pg }} de {{ totalPaginas }}</span>
-          <button type="button" :class="btnS" class="!h-10 !px-4" :disabled="pg === 1" @click="irPagina(pg - 1)">Anterior</button>
-          <button type="button" :class="btnS" class="!h-10 !px-4" :disabled="pg === totalPaginas" @click="irPagina(pg + 1)">Siguiente</button>
-        </div>
-      </footer>
       </section>
-      </div>
+    </div>
 
     <!-- ═══════════ MODAL: Detalle completo del pase ═══════════ -->
     <div
       v-if="detalle.abierto && detalle.pase"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(27,42,47,0.5)] p-4"
       @click.self="cerrarDetalle"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="detalle-pase-titulo"
-        class="clay-card w-full max-w-2xl overflow-hidden"
+        class="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-modal border border-line bg-surface shadow-[0_8px_24px_rgba(27,42,47,0.18)]"
       >
-        <header class="flex items-start justify-between gap-4 border-b border-[#e3e8ee] bg-[#f6f9fe] px-6 py-5">
-          <div>
-            <p class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Detalle del pase</p>
-            <h2 id="detalle-pase-titulo" class="mt-1 text-xl font-bold text-[#233E47]">
-              Pase #{{ detalle.pase.id }}
+        <header class="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div class="min-w-0">
+            <p class="text-[12px] font-semibold text-ink-muted">Detalle del pase</p>
+            <h2
+              id="detalle-pase-titulo"
+              class="mt-0.5 text-lg font-semibold leading-tight text-ink"
+            >
+              Pase <span class="font-data tabular-nums">#{{ detalle.pase.id }}</span>
             </h2>
             <div class="mt-2 flex flex-wrap items-center gap-2">
-              <span :class="['rounded-full px-2.5 py-0.5 text-xs font-bold', tipoCls(detalle.pase.tipo)]">
+              <span :class="[tagCls, tipoCls(detalle.pase.tipo)]">
                 {{ tipoLabel(detalle.pase.tipo) }}
               </span>
-              <span class="text-sm text-[#34434b]">{{ fmtFecha(detalle.pase.fechaISO) }} · {{ detalle.pase.hora || '—' }}</span>
+              <span class="font-data text-[13px] tabular-nums text-ink-soft">
+                {{ fmtFecha(detalle.pase.fechaISO) }} · {{ detalle.pase.hora || '—' }}
+              </span>
             </div>
           </div>
           <button
             type="button"
-            class="grid h-9 w-9 flex-none place-items-center rounded-full text-lg text-[#34434b] transition hover:bg-[#e3e8ee] hover:text-[#233E47]"
+            class="grid h-8 w-8 flex-none place-items-center rounded-tag text-ink-muted transition-colors hover:bg-surface-inset hover:text-ink"
+            :class="focoAnillo"
             aria-label="Cerrar detalle del pase"
             @click="cerrarDetalle"
           >
-            ✕
+            <XMarkIcon class="h-[18px] w-[18px]" aria-hidden="true" />
           </button>
         </header>
 
-        <div class="max-h-[70vh] overflow-y-auto px-6 py-5">
-          <p v-if="detalle.cargando" class="mb-4 rounded-xl bg-[#eef3fb] px-4 py-2 text-sm text-[#233E47]">Cargando datos del estudiante…</p>
-          <p v-if="detalle.error" role="alert" class="mb-4 rounded-xl bg-[#fbd5d2] px-4 py-2 text-sm font-semibold text-[#8a1c14]">{{ detalle.error }}</p>
+        <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <p v-if="detalle.cargando" :class="[alertaInfo, 'mb-4']" role="status">
+            Cargando datos del estudiante…
+          </p>
+          <p v-if="detalle.error" role="alert" :class="[alertaError, 'mb-4']">
+            {{ detalle.error }}
+          </p>
 
           <section aria-labelledby="detalle-estudiante">
-            <h3 id="detalle-estudiante" class="text-sm font-bold uppercase tracking-wide text-[#34434b]">Estudiante</h3>
-            <dl class="mt-3 grid gap-4 text-sm sm:grid-cols-3">
+            <h3 id="detalle-estudiante" class="text-[12px] font-semibold text-ink-muted">
+              Estudiante
+            </h3>
+            <dl class="mt-2 grid gap-x-6 gap-y-3 text-[14px] sm:grid-cols-3">
               <div class="sm:col-span-2">
-                <dt class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Nombre y apellido</dt>
-                <dd class="mt-1 font-semibold text-[#1b2a2f]">
+                <dt class="text-[12px] font-semibold text-ink-muted">Nombre y apellido</dt>
+                <dd class="mt-0.5 font-medium text-ink">
                   {{ detalle.estudiante ? nomEst(detalle.estudiante) : detalle.pase.estudiante || '—' }}
                 </dd>
               </div>
               <div>
-                <dt class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Cédula</dt>
-                <dd class="mt-1 font-semibold text-[#1b2a2f]">
+                <dt class="text-[12px] font-semibold text-ink-muted">Cédula</dt>
+                <dd class="mt-0.5 font-data tabular-nums text-ink">
                   {{ fmtCedula(detalle.estudiante?.cedula || detalle.pase.cedula) }}
                 </dd>
               </div>
               <div>
-                <dt class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Nivel</dt>
-                <dd class="mt-1">{{ etiquetaNivel(detalle.estudiante?.nivel || detalle.pase.nivel) }}</dd>
+                <dt class="text-[12px] font-semibold text-ink-muted">Nivel</dt>
+                <dd class="mt-0.5 text-ink">
+                  {{ etiquetaNivel(detalle.estudiante?.nivel || detalle.pase.nivel) }}
+                </dd>
               </div>
               <div>
-                <dt class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Grado y sección</dt>
-                <dd class="mt-1">{{ detalle.estudiante ? gradoSeccion(detalle.estudiante) : '—' }}</dd>
+                <dt class="text-[12px] font-semibold text-ink-muted">Grado y sección</dt>
+                <dd class="mt-0.5 text-ink">
+                  {{ detalle.estudiante ? gradoSeccion(detalle.estudiante) : '—' }}
+                </dd>
               </div>
               <div>
-                <dt class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Período lectivo</dt>
-                <dd class="mt-1">{{ detalle.estudiante?.periodoLectivo || detalle.pase.periodoLectivo || '—' }}</dd>
+                <dt class="text-[12px] font-semibold text-ink-muted">Período lectivo</dt>
+                <dd class="mt-0.5 font-data tabular-nums text-ink">
+                  {{ detalle.estudiante?.periodoLectivo || detalle.pase.periodoLectivo || '—' }}
+                </dd>
               </div>
             </dl>
           </section>
 
-          <section class="mt-5 border-t border-[#e3e8ee] pt-5" aria-labelledby="detalle-datos">
-            <h3 id="detalle-datos" class="text-sm font-bold uppercase tracking-wide text-[#34434b]">Datos del pase</h3>
-            <dl class="mt-3 grid gap-4 text-sm sm:grid-cols-2">
+          <section class="mt-4 border-t border-line-soft pt-4" aria-labelledby="detalle-datos">
+            <h3 id="detalle-datos" class="text-[12px] font-semibold text-ink-muted">
+              Datos del pase
+            </h3>
+            <dl class="mt-2 grid gap-x-6 gap-y-3 text-[14px] sm:grid-cols-2">
               <div>
-                <dt class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Motivo</dt>
-                <dd class="mt-1 font-semibold text-[#1b2a2f]">{{ detalle.pase.motivo }}</dd>
+                <dt class="text-[12px] font-semibold text-ink-muted">Motivo</dt>
+                <dd class="mt-0.5 font-medium text-ink">{{ detalle.pase.motivo }}</dd>
               </div>
               <div>
-                <dt class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Docente</dt>
-                <dd class="mt-1">{{ detalle.pase.docente || '—' }}</dd>
+                <dt class="text-[12px] font-semibold text-ink-muted">Docente</dt>
+                <dd class="mt-0.5 text-ink">{{ detalle.pase.docente || '—' }}</dd>
               </div>
               <div>
-                <dt class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Asignatura</dt>
-                <dd class="mt-1">{{ detalle.pase.asignatura || 'No aplica' }}</dd>
+                <dt class="text-[12px] font-semibold text-ink-muted">Asignatura</dt>
+                <dd class="mt-0.5 text-ink">{{ detalle.pase.asignatura || 'No aplica' }}</dd>
               </div>
               <div>
-                <dt class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Autorizado por</dt>
-                <dd class="mt-1">{{ detalle.pase.autorizador || 'No aplica' }}</dd>
+                <dt class="text-[12px] font-semibold text-ink-muted">Autorizado por</dt>
+                <dd class="mt-0.5 text-ink">{{ detalle.pase.autorizador || 'No aplica' }}</dd>
               </div>
               <div>
-                <dt class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Registrado por</dt>
-                <dd class="mt-1">{{ detalle.pase.usuario || '—' }}</dd>
+                <dt class="text-[12px] font-semibold text-ink-muted">Registrado por</dt>
+                <dd class="mt-0.5 text-ink">{{ detalle.pase.usuario || '—' }}</dd>
               </div>
               <div class="sm:col-span-2">
-                <dt class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Adjunto</dt>
-                <dd class="mt-1 flex flex-col gap-2">
-                  <span v-if="detalle.pase.archivoNombre">
-                    {{ detalle.pase.archivoNombre }} · {{ fmtTamano(detalle.pase.archivoTamano) }}
+                <dt class="text-[12px] font-semibold text-ink-muted">Adjunto</dt>
+                <dd class="mt-0.5 flex flex-col gap-2">
+                  <span v-if="detalle.pase.archivoNombre" class="text-ink">
+                    {{ detalle.pase.archivoNombre }}
+                    <span class="font-data text-[12px] tabular-nums text-ink-muted">
+                      · {{ fmtTamano(detalle.pase.archivoTamano) }}
+                    </span>
                   </span>
-                  <span v-else class="text-[#34434b]">Sin adjunto</span>
+                  <span v-else class="text-ink-muted">Sin adjunto</span>
 
-                  <p v-if="archivo.error" role="alert" class="rounded-lg bg-[#fbd5d2] px-3 py-2 text-xs font-semibold text-[#8a1c14]">
+                  <p v-if="archivo.error" role="alert" :class="alertaError">
                     {{ archivo.error }}
                   </p>
 
@@ -1385,15 +1980,14 @@ onBeforeUnmount(() => {
                     <button
                       v-if="detalle.pase.archivoNombre"
                       type="button"
-                      :class="btnS"
-                      class="!h-9 !px-3 !text-sm"
+                      :class="btnMini"
                       @click="descargarAdjunto"
                     >
                       Descargar
                     </button>
                     <label
                       v-else
-                      :class="[btnS, '!h-9 cursor-pointer !px-3 !text-sm']"
+                      :class="[btnMini, 'cursor-pointer']"
                       :aria-disabled="archivo.subiendo"
                     >
                       <input
@@ -1408,8 +2002,7 @@ onBeforeUnmount(() => {
                     <button
                       v-if="detalle.pase.archivoNombre"
                       type="button"
-                      :class="btnS"
-                      class="!h-9 !px-3 !text-sm !text-[#8a1c14] !border-[#8a1c14]"
+                      :class="[btnMini, 'border-error text-error hover:bg-error-soft']"
                       :disabled="archivo.quitando"
                       @click="quitarAdjunto"
                     >
@@ -1421,37 +2014,48 @@ onBeforeUnmount(() => {
             </dl>
           </section>
 
-          <section class="mt-5 border-t border-[#e3e8ee] pt-5" aria-labelledby="detalle-representante">
-            <h3 id="detalle-representante" class="text-sm font-bold uppercase tracking-wide text-[#34434b]">Representante</h3>
+          <section class="mt-4 border-t border-line-soft pt-4" aria-labelledby="detalle-representante">
+            <h3 id="detalle-representante" class="text-[12px] font-semibold text-ink-muted">
+              Representante
+            </h3>
             <template v-if="detalle.representante">
-              <dl class="mt-3 grid gap-4 text-sm sm:grid-cols-2">
+              <dl class="mt-2 grid gap-x-6 gap-y-3 text-[14px] sm:grid-cols-2">
                 <div>
-                  <dt class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Nombre</dt>
-                  <dd class="mt-1 font-semibold text-[#1b2a2f]">{{ nomPersona(detalle.representante) }}</dd>
+                  <dt class="text-[12px] font-semibold text-ink-muted">Nombre</dt>
+                  <dd class="mt-0.5 font-medium text-ink">
+                    {{ nomPersona(detalle.representante) }}
+                  </dd>
                 </div>
                 <div>
-                  <dt class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Teléfono</dt>
-                  <dd class="mt-1">{{ detalle.representante.telefono || '—' }}</dd>
+                  <dt class="text-[12px] font-semibold text-ink-muted">Teléfono</dt>
+                  <dd class="mt-0.5 font-data tabular-nums text-ink">
+                    {{ detalle.representante.telefono || '—' }}
+                  </dd>
                 </div>
               </dl>
             </template>
-            <p v-else class="mt-3 rounded-xl bg-[#f3f6f1] px-4 py-3 text-sm text-[#34434b]">
-              {{ detalle.cargando ? 'Cargando representante…' : 'El estudiante no tiene un representante registrado.' }}
+            <p v-else class="mt-2 text-[13px] text-ink-muted">
+              {{
+                detalle.cargando
+                  ? 'Cargando representante…'
+                  : 'El estudiante no tiene un representante registrado.'
+              }}
             </p>
           </section>
         </div>
 
-        <footer class="flex flex-wrap justify-end gap-2 border-t border-[#e3e8ee] bg-[#f6f9fe] px-6 py-4">
+        <footer
+          class="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line px-5 py-3"
+        >
           <button
             type="button"
-            :class="btnS"
-            class="!h-10 !px-4"
+            :class="btnSecundario"
             :disabled="archivo.exportandoPdf"
             @click="descargarPdf"
           >
             {{ archivo.exportandoPdf ? 'Generando…' : 'Exportar PDF' }}
           </button>
-          <button type="button" :class="btnP" @click="cerrarDetalle">Cerrar</button>
+          <button type="button" :class="btnPrimario" @click="cerrarDetalle">Cerrar</button>
         </footer>
       </div>
     </div>
@@ -1459,130 +2063,230 @@ onBeforeUnmount(() => {
     <!-- ═══════════ MODAL: Editar pase ═══════════ -->
     <div
       v-if="edicion.abierto && edicion.pase"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(27,42,47,0.5)] p-4"
       @click.self="cerrarEdicion"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="editar-pase-titulo"
-        class="clay-card w-full max-w-2xl overflow-hidden"
+        class="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-modal border border-line bg-surface shadow-[0_8px_24px_rgba(27,42,47,0.18)]"
       >
-        <header class="flex items-start justify-between gap-4 border-b border-[#e3e8ee] bg-[#f6f9fe] px-6 py-5">
-          <div>
-            <p class="text-xs font-semibold uppercase tracking-wide text-[#34434b]">Editar pase</p>
-            <h2 id="editar-pase-titulo" class="mt-1 text-xl font-bold text-[#233E47]">
-              Pase #{{ edicion.pase.id }}
+        <header class="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div class="min-w-0">
+            <p class="text-[12px] font-semibold text-ink-muted">Editar pase</p>
+            <h2
+              id="editar-pase-titulo"
+              class="mt-0.5 text-lg font-semibold leading-tight text-ink"
+            >
+              Pase <span class="font-data tabular-nums">#{{ edicion.pase.id }}</span>
             </h2>
-            <p v-if="edicion.estudiante" class="mt-1 text-sm text-[#34434b]">
-              {{ nomEst(edicion.estudiante) }} · {{ fmtCedula(edicion.estudiante.cedula) }} · {{ gradoSeccion(edicion.estudiante) }}
+            <p v-if="edicion.estudiante" class="mt-1 text-[13px] text-ink-soft">
+              {{ nomEst(edicion.estudiante) }} ·
+              <span class="font-data tabular-nums">{{ fmtCedula(edicion.estudiante.cedula) }}</span>
+              · {{ gradoSeccion(edicion.estudiante) }}
             </p>
           </div>
           <button
             type="button"
-            class="grid h-9 w-9 flex-none place-items-center rounded-full text-lg text-[#34434b] transition hover:bg-[#e3e8ee] hover:text-[#233E47]"
+            class="grid h-8 w-8 flex-none place-items-center rounded-tag text-ink-muted transition-colors hover:bg-surface-inset hover:text-ink"
+            :class="focoAnillo"
             aria-label="Cerrar edición del pase"
             @click="cerrarEdicion"
           >
-            ✕
+            <XMarkIcon class="h-[18px] w-[18px]" aria-hidden="true" />
           </button>
         </header>
 
-        <form class="max-h-[70vh] overflow-y-auto px-6 py-5" @submit.prevent="guardarEdicion">
-          <p v-if="edicion.cargando" class="mb-4 rounded-xl bg-[#eef3fb] px-4 py-2 text-sm text-[#233E47]">
-            Cargando datos del pase…
-          </p>
-          <p v-if="edicion.error" role="alert" class="mb-4 rounded-xl bg-[#fbd5d2] px-4 py-2 text-sm font-semibold text-[#8a1c14]">
-            {{ edicion.error }}
-          </p>
+        <form class="flex min-h-0 flex-1 flex-col" @submit.prevent="guardarEdicion">
+          <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            <p v-if="edicion.cargando" :class="[alertaInfo, 'mb-4']" role="status">
+              Cargando datos del pase…
+            </p>
+            <p v-if="edicion.error" role="alert" :class="[alertaError, 'mb-4']">
+              {{ edicion.error }}
+            </p>
 
-          <fieldset :disabled="edicion.cargando || edicion.guardando" class="flex flex-col gap-5 disabled:opacity-60">
-            <legend class="sr-only">Datos del pase</legend>
+            <fieldset
+              :disabled="edicion.cargando || edicion.guardando"
+              class="flex flex-col gap-4 disabled:opacity-60"
+            >
+              <legend class="sr-only">Datos del pase</legend>
 
-            <fieldset>
-              <legend :class="lbl">Tipo y motivo</legend>
-              <div class="mt-1.5 flex flex-wrap items-center gap-x-6 gap-y-3">
-                <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Tipo de pase">
-                  <button
-                    v-for="t in TIPOS"
-                    :key="`ed-tipo-${t}`"
-                    type="button"
-                    class="clay-tipo-btn"
-                    :class="{ 'is-active': edicion.form.tipo === t }"
-                    :aria-pressed="edicion.form.tipo === t"
-                    @click="edicion.form.tipo = t"
+              <fieldset>
+                <legend class="text-[12px] font-semibold text-ink-soft">Tipo y motivo</legend>
+                <div class="mt-1.5 flex flex-wrap items-center gap-x-5 gap-y-3">
+                  <div class="flex flex-wrap gap-2" role="group" aria-label="Tipo de pase">
+                    <button
+                      v-for="t in TIPOS"
+                      :key="`ed-tipo-${t}`"
+                      type="button"
+                      class="inline-flex h-10 min-w-[6rem] items-center justify-center rounded-ctl border px-3 text-[14px] font-medium transition-colors"
+                      :class="[
+                        focoAnillo,
+                        edicion.form.tipo === t
+                          ? 'border-accent bg-accent-soft text-accent'
+                          : 'border-line-field bg-surface text-ink-soft hover:bg-surface-inset',
+                      ]"
+                      :aria-pressed="edicion.form.tipo === t"
+                      @click="edicion.form.tipo = t"
+                    >
+                      {{ tipoLabel(t) }}
+                    </button>
+                  </div>
+
+                  <div
+                    class="flex flex-wrap items-center gap-x-4 gap-y-2 sm:border-l sm:border-line sm:pl-5"
                   >
-                    {{ tipoLabel(t) }}
-                  </button>
+                    <label
+                      v-for="mo in motivosEdicion"
+                      :key="`ed-${mo}`"
+                      class="inline-flex cursor-pointer items-center gap-2 text-[14px] text-ink-soft"
+                    >
+                      <input
+                        type="radio"
+                        name="pases-motivo-edicion"
+                        :value="mo"
+                        v-model="edicion.form.motivo"
+                        class="h-4 w-4 accent-[#2c4a7a]"
+                        required
+                      />
+                      <span>{{ mo }}</span>
+                    </label>
+                  </div>
                 </div>
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-l border-[#d5dbe6] pl-6 max-sm:border-0 max-sm:pl-0">
-                  <label v-for="mo in motivosEdicion" :key="`ed-${mo}`" class="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-[#34434b]">
-                    <input type="radio" name="motivo-edicion" :value="mo" v-model="edicion.form.motivo" class="clay-radio" required />
-                    <span>{{ mo }}</span>
+              </fieldset>
+
+              <div class="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label for="ed-fecha" class="block text-[12px] font-semibold text-ink-soft">
+                    Fecha
                   </label>
+                  <input
+                    v-model="edicion.form.fecha"
+                    id="ed-fecha"
+                    type="date"
+                    required
+                    :class="campo"
+                    class="mt-1.5"
+                  />
+                </div>
+                <div>
+                  <label for="ed-hora" class="block text-[12px] font-semibold text-ink-soft">
+                    Hora
+                  </label>
+                  <input
+                    v-model="edicion.form.hora"
+                    id="ed-hora"
+                    type="time"
+                    required
+                    :class="campo"
+                    class="mt-1.5"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <span class="text-[12px] font-semibold text-ink-soft">
+                  Asignatura y docente
+                  <span class="font-normal text-ink-muted">(automático)</span>
+                </span>
+                <div
+                  class="mt-1.5 min-h-[3.25rem] rounded-ctl bg-surface-inset px-3 py-2.5 text-[14px]"
+                  aria-live="polite"
+                >
+                  <p v-if="derivadoEdicion.cargando" class="text-ink-muted">
+                    Consultando el horario…
+                  </p>
+                  <template
+                    v-else-if="derivadoEdicion.encontrado && derivadoEdicion.origen === 'HORARIO'"
+                  >
+                    <p class="font-medium text-ink">
+                      {{ derivadoEdicion.asignatura || 'Asignatura sin nombre' }}
+                    </p>
+                    <p class="text-[13px] text-ink-soft">
+                      {{ derivadoEdicion.docente || 'Docente sin nombre' }}
+                      <span v-if="derivadoEdicion.bloque"> · {{ derivadoEdicion.bloque }}</span>
+                      <span v-if="derivadoEdicion.horaInicio && derivadoEdicion.horaFin">
+                        ({{ derivadoEdicion.horaInicio }}–{{ derivadoEdicion.horaFin }})
+                      </span>
+                    </p>
+                  </template>
+                  <template
+                    v-else-if="derivadoEdicion.encontrado && derivadoEdicion.origen === 'TITULAR'"
+                  >
+                    <p class="font-medium text-ink">
+                      {{ derivadoEdicion.docente || 'Docente sin nombre' }}
+                    </p>
+                    <p class="text-[13px] text-ink-soft">Docente titular de la sección · Escuela</p>
+                  </template>
+                  <template v-else-if="derivadoEdicion.error">
+                    <p class="font-semibold text-error">{{ derivadoEdicion.error }}</p>
+                    <p class="mt-0.5 text-[13px] text-ink-soft">
+                      El pase se puede guardar sin asignatura ni docente.
+                    </p>
+                    <button
+                      type="button"
+                      class="mt-1 text-[13px] font-semibold text-accent underline-offset-2 hover:underline"
+                      @click="derivadorEdicion.resolver"
+                    >
+                      Reintentar
+                    </button>
+                  </template>
+                  <p
+                    v-else-if="edicion.estudiante?.nivel === 'ESCUELA'"
+                    class="text-[13px] text-ink-soft"
+                  >
+                    La sección no tiene docente titular; el pase se guardará sin docente.
+                  </p>
+                  <p v-else class="text-[13px] text-ink-soft">
+                    Sin clase registrada para ese día y hora; el pase se guardará sin asignatura
+                    ni docente.
+                  </p>
+                </div>
+              </div>
+
+              <div v-if="requiereAutorizacionEdicion">
+                <label for="ed-autoriza" class="block text-[12px] font-semibold text-ink-soft">
+                  Autorizado por el directivo
+                </label>
+                <input
+                  v-model="edicion.form.autorizador"
+                  id="ed-autoriza"
+                  placeholder="Nombre del directivo"
+                  required
+                  :class="campo"
+                  class="mt-1.5"
+                />
+                <div :class="[alertaAviso, 'mt-3']" role="status">
+                  Lleva
+                  <span class="font-data tabular-nums">{{ pasesEdicionTipoMes }}</span>
+                  pases de {{ tipoLabel(edicion.form.tipo).toLowerCase() }} ese mes. Este pase
+                  necesita el nombre del directivo que lo autoriza.
                 </div>
               </div>
             </fieldset>
+          </div>
 
-            <div class="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label for="ed-fecha" :class="lbl">Fecha</label>
-                <input v-model="edicion.form.fecha" id="ed-fecha" type="date" required :class="[inp, 'mt-1.5']" />
-              </div>
-              <div>
-                <label for="ed-hora" :class="lbl">Hora</label>
-                <input v-model="edicion.form.hora" id="ed-hora" type="time" required :class="[inp, 'mt-1.5']" />
-              </div>
-            </div>
-
-            <div>
-              <span :class="lbl">
-                Asignatura y docente
-                <span class="font-normal text-[#41515b]">(automático)</span>
-              </span>
-              <div class="mt-1.5 min-h-[3.25rem] rounded-xl border border-[#dbe2d0] bg-[#f1f4f0] px-3 py-2.5 text-[15px]" aria-live="polite">
-                <p v-if="derivadoEdicion.cargando" class="text-sm text-[#34434b]">Consultando el horario…</p>
-                <template v-else-if="derivadoEdicion.encontrado && derivadoEdicion.origen === 'HORARIO'">
-                  <p class="font-semibold text-[#233E47]">{{ derivadoEdicion.asignatura || 'Asignatura sin nombre' }}</p>
-                  <p class="text-sm text-[#34434b]">
-                    {{ derivadoEdicion.docente || 'Docente sin nombre' }}
-                    <span v-if="derivadoEdicion.bloque"> · {{ derivadoEdicion.bloque }}</span>
-                    <span v-if="derivadoEdicion.horaInicio && derivadoEdicion.horaFin"> ({{ derivadoEdicion.horaInicio }}–{{ derivadoEdicion.horaFin }})</span>
-                  </p>
-                </template>
-                <template v-else-if="derivadoEdicion.encontrado && derivadoEdicion.origen === 'TITULAR'">
-                  <p class="font-semibold text-[#233E47]">{{ derivadoEdicion.docente || 'Docente sin nombre' }}</p>
-                  <p class="text-sm text-[#34434b]">Docente titular de la sección · Escuela</p>
-                </template>
-                <template v-else-if="derivadoEdicion.error">
-                  <p class="text-sm font-semibold text-[#8a1c14]">{{ derivadoEdicion.error }}</p>
-                  <p class="text-sm text-[#34434b]">El pase se puede guardar sin asignatura ni docente.</p>
-                  <button type="button" class="mt-2 text-sm font-semibold text-[#3454c5] hover:underline" @click="derivadorEdicion.resolver">Reintentar</button>
-                </template>
-                <p v-else-if="edicion.estudiante?.nivel === 'ESCUELA'" class="text-sm text-[#34434b]">
-                  La sección no tiene docente titular; el pase se guardará sin docente.
-                </p>
-                <p v-else class="text-sm text-[#34434b]">
-                  Sin clase registrada para ese día y hora; el pase se guardará sin asignatura ni docente.
-                </p>
-              </div>
-            </div>
-
-            <div v-if="requiereAutorizacionEdicion" class="grid gap-4 sm:grid-cols-2">
-              <div class="sm:col-span-2">
-                <label for="ed-autoriza" :class="lbl">Autorizado por el directivo</label>
-                <input v-model="edicion.form.autorizador" id="ed-autoriza" list="autoridades-edicion" placeholder="Nombre del directivo" required :class="[inp, 'mt-1.5']" />
-                <datalist id="autoridades-edicion"><option value="Coordinación" /><option value="Dirección" /><option value="Control de estudios" /></datalist>
-              </div>
-            </div>
-          </fieldset>
-
-          <div class="mt-5 flex flex-wrap justify-end gap-3 border-t border-[#e3e8ee] pt-4">
-            <button type="button" :class="btnS" :disabled="edicion.guardando" @click="cerrarEdicion">Cancelar</button>
-            <button type="submit" :class="btnP" :disabled="edicion.cargando || edicion.guardando">
+          <footer
+            class="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line px-5 py-3"
+          >
+            <button
+              type="button"
+              :class="btnSecundario"
+              :disabled="edicion.guardando"
+              @click="cerrarEdicion"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              :class="btnPrimario"
+              :disabled="edicion.cargando || edicion.guardando"
+            >
               {{ edicion.guardando ? 'Guardando…' : 'Guardar cambios' }}
             </button>
-          </div>
+          </footer>
         </form>
       </div>
     </div>
@@ -1590,29 +2294,33 @@ onBeforeUnmount(() => {
     <!-- ═══════════ MODAL: Confirmar baja del pase ═══════════ -->
     <div
       v-if="baja.abierta && baja.pase"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(27,42,47,0.5)] p-4"
       @click.self="cerrarBaja"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="baja-pase-titulo"
-        class="clay-card w-full max-w-md p-6"
+        class="w-full max-w-md rounded-modal border border-line bg-surface p-5 shadow-[0_8px_24px_rgba(27,42,47,0.18)]"
       >
-        <h3 id="baja-pase-titulo" class="text-lg font-bold text-[#233E47]">Confirmar baja</h3>
-        <p class="mt-3 text-sm text-[#34434b]">
-          ¿Dar de baja el pase #{{ baja.pase.id }} de
-          <b class="text-[#1b2a2f]">{{ baja.pase.estudiante || 'este estudiante' }}</b>
-          del {{ fmtFecha(baja.pase.fechaISO) }}? Esta acción no se puede deshacer.
+        <h2 id="baja-pase-titulo" class="text-lg font-semibold text-ink">Confirmar baja</h2>
+        <p class="mt-2 text-[14px] leading-5 text-ink-soft">
+          ¿Dar de baja el pase
+          <span class="font-data tabular-nums text-ink">#{{ baja.pase.id }}</span>
+          de
+          <span class="font-medium text-ink">{{ baja.pase.estudiante || 'este estudiante' }}</span>
+          del
+          <span class="font-data tabular-nums text-ink">{{ fmtFecha(baja.pase.fechaISO) }}</span>?
+          Esta acción no se puede deshacer.
         </p>
-        <p v-if="baja.error" role="alert" class="mt-3 rounded-xl bg-[#fbd5d2] px-3 py-2 text-sm font-semibold text-[#8a1c14]">
-          {{ baja.error }}
-        </p>
-        <div class="mt-5 flex gap-3">
-          <button type="button" :class="[btnS, 'flex-1']" :disabled="baja.eliminando" @click="cerrarBaja">Cancelar</button>
+        <p v-if="baja.error" role="alert" :class="[alertaError, 'mt-3']">{{ baja.error }}</p>
+        <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <button type="button" :class="btnSecundario" :disabled="baja.eliminando" @click="cerrarBaja">
+            Cancelar
+          </button>
           <button
             type="button"
-            :class="[btnP, 'flex-1 !bg-[#b42318] hover:!bg-[#8f1c12]']"
+            :class="btnPeligro"
             :disabled="baja.eliminando"
             @click="confirmarBaja"
           >
@@ -1621,266 +2329,37 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
-    </div>
-
-    <Teleport to="body">
-      <Transition name="toast">
-        <div
-          v-if="mostrarToastBloqueo"
-          role="alert"
-          aria-live="assertive"
-          class="pases-toast"
-        >
-          <span class="pases-toast-icon" aria-hidden="true">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" />
-            </svg>
-          </span>
-          <div class="min-w-0 flex-1">
-            <b class="block text-base font-bold">
-              {{ form.tipo === 'ENTRADA' ? 'NO PUEDE INGRESAR' : 'LÍMITE ALCANZADO' }}
-            </b>
-            <p class="mt-1 text-sm leading-snug">
-              Acumula {{ pasesDelTipoMes }} pases de {{ tipoLabel(form.tipo).toLowerCase() }} este mes. Para registrar otro se requiere autorización de un directivo.
-            </p>
-          </div>
-          <button
-            type="button"
-            class="pases-toast-close"
-            aria-label="Cerrar aviso"
-            @click="toastBloqueoDescartado = true"
-          >
-            ✕
-          </button>
-        </div>
-      </Transition>
-    </Teleport>
   </div>
 </template>
 
 <style scoped>
-.pases-page {
-  position: relative;
-  isolation: isolate;
-  background: #dbeafe;
+.pases-planilla {
+  scrollbar-color: var(--color-line-field) var(--color-surface-inset);
+  scrollbar-width: thin;
 }
 
-.pases-mesh {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background: var(--app-mesh-bg);
-  background-size: 180% 180%;
-  animation: mesh-drift 28s ease-in-out infinite alternate;
+.pases-planilla :deep(*) {
+  scrollbar-color: var(--color-line-field) var(--color-surface-inset);
+  scrollbar-width: thin;
 }
 
-@keyframes mesh-drift {
-  0% { background-position: 0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%; }
-  50% { background-position: 35% 25%, 65% 30%, 55% 65%, 35% 70%, 100% 100%; }
-  100% { background-position: 100% 100%, 0% 100%, 0% 0%, 100% 0%, 100% 100%; }
+.pases-planilla :deep(*)::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
 }
 
-.clay-card {
-  border-radius: 2.25rem;
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.98), rgba(233, 242, 255, 0.92));
-  box-shadow:
-    0 30px 55px -28px rgba(30, 64, 175, 0.45),
-    0 16px 30px -20px rgba(30, 64, 175, 0.28),
-    inset 0 3px 3px rgba(255, 255, 255, 0.98),
-    inset 0 -7px 14px rgba(148, 163, 184, 0.2);
-  backdrop-filter: blur(14px);
+.pases-planilla :deep(*)::-webkit-scrollbar-track {
+  background: var(--color-surface-inset);
 }
 
-.clay-inset {
-  box-shadow:
-    inset 0 3px 8px rgba(148, 163, 184, 0.24),
-    inset 0 -3px 6px rgba(255, 255, 255, 0.85);
+.pases-planilla :deep(*)::-webkit-scrollbar-thumb {
+  background: var(--color-line-field);
+  border: 2px solid var(--color-surface-inset);
+  border-radius: var(--radius-tag);
 }
 
-.clay-field {
-  box-shadow:
-    inset 0 3px 7px rgba(148, 163, 184, 0.24),
-    inset 0 -2px 3px rgba(255, 255, 255, 0.9),
-    0 2px 0 rgba(255, 255, 255, 0.75);
-}
-
-.clay-radio {
-  appearance: none;
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 1.1rem;
-  height: 1.1rem;
-  border: 2px solid #8fa3b8;
-  border-radius: 9999px;
-  background-color: #ffffff;
-  box-shadow: inset 0 1px 3px rgba(30, 64, 175, 0.22);
-  cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.clay-radio:checked {
-  border-color: #233e47;
-  background-color: #233e47;
-  box-shadow:
-    inset 0 0 0 3px #ffffff,
-    0 2px 5px -2px rgba(35, 62, 71, 0.55);
-}
-
-.clay-radio:hover {
-  border-color: #233e47;
-}
-
-.clay-radio:focus-visible {
-  outline: 3px solid #3454c5;
-  outline-offset: 2px;
-}
-
-/* Botones de tipo: mismo acabado clay, sin input radio. */
-.clay-tipo-btn {
-  display: inline-flex;
-  cursor: pointer;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.5rem;
-  border-radius: 1rem;
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  background: linear-gradient(145deg, #f9fcff, #e2edf9);
-  padding: 0.45rem 1rem;
-  font-size: 0.875rem;
-  font-weight: 700;
-  color: #34434b;
-  box-shadow:
-    0 8px 14px -12px rgba(30, 64, 175, 0.55),
-    inset 0 2px 2px rgba(255, 255, 255, 0.98),
-    inset 0 -3px 6px rgba(148, 163, 184, 0.22);
-  transition:
-    transform 0.15s ease,
-    box-shadow 0.15s ease,
-    background 0.15s ease,
-    color 0.15s ease;
-}
-
-.clay-tipo-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow:
-    0 12px 18px -12px rgba(30, 64, 175, 0.6),
-    inset 0 2px 2px rgba(255, 255, 255, 0.98),
-    inset 0 -3px 6px rgba(148, 163, 184, 0.22);
-}
-
-.clay-tipo-btn.is-active {
-  border-color: rgba(35, 62, 71, 0.9);
-  background: linear-gradient(145deg, #355a68, #233e47);
-  color: #ffffff;
-  box-shadow:
-    0 12px 20px -12px rgba(35, 62, 71, 0.75),
-    inset 0 2px 0 rgba(255, 255, 255, 0.24),
-    inset 0 -4px 8px rgba(0, 0, 0, 0.28);
-}
-
-.clay-tipo-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-  transform: none;
-}
-
-.clay-tipo-btn:focus-visible {
-  outline: 3px solid #3454c5;
-  outline-offset: 3px;
-}
-
-/* Aviso de bloqueo flotante: no empuja el contenido de la tarjeta. */
-.pases-toast {
-  position: fixed;
-  top: 4.75rem;
-  right: 1.5rem;
-  z-index: 40;
-  display: flex;
-  align-items: flex-start;
-  gap: 0.85rem;
-  width: min(26rem, calc(100vw - 2rem));
-  padding: 1rem 1.15rem;
-  border-radius: 1.5rem;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: linear-gradient(145deg, #c22a1d, #8a1c14);
-  color: #ffffff;
-  box-shadow:
-    0 22px 40px -18px rgba(138, 28, 20, 0.65),
-    inset 0 2px 0 rgba(255, 255, 255, 0.28),
-    inset 0 -4px 8px rgba(0, 0, 0, 0.22);
-}
-
-.pases-toast-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.18);
-}
-
-.pases-toast-close {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 9999px;
-  color: #ffffff;
-  transition: background-color 0.15s ease;
-}
-
-.pases-toast-close:hover {
-  background: rgba(255, 255, 255, 0.2);
-}
-
-.pases-toast-close:focus-visible {
-  outline: 3px solid #ffffff;
-  outline-offset: 2px;
-}
-
-.toast-enter-active,
-.toast-leave-active {
-  transition: opacity 0.25s ease, transform 0.25s ease;
-}
-
-.toast-enter-from,
-.toast-leave-to {
-  opacity: 0;
-  transform: translateY(-10px) scale(0.97);
-}
-
-@media (max-width: 639px) {
-  .pases-toast {
-    top: auto;
-    right: 1rem;
-    bottom: 1rem;
-    left: 1rem;
-    width: auto;
-  }
-}
-
-.clay-btn {
-  box-shadow:
-    0 12px 20px -14px rgba(30, 64, 175, 0.65),
-    inset 0 2px 0 rgba(255, 255, 255, 0.28),
-    inset 0 -3px 6px rgba(0, 0, 0, 0.16);
-}
-
-.clay-btn-soft {
-  box-shadow:
-    0 12px 20px -16px rgba(30, 64, 175, 0.45),
-    inset 0 2px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -3px 6px rgba(148, 163, 184, 0.18);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pases-mesh {
-    animation: none;
-  }
+.pases-planilla :deep(*)::-webkit-scrollbar-thumb:hover {
+  background: var(--color-ink-muted);
 }
 </style>
+

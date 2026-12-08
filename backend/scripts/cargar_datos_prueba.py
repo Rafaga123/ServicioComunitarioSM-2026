@@ -47,6 +47,8 @@ USUARIOS_PRUEBA = (
   ("admin_prueba", en.RolesUsuario.administrador, None),
   ("secretaria_liceo", en.RolesUsuario.secretaria, en.NivelEducativo.liceo),
   ("secretaria_escuela", en.RolesUsuario.secretaria, en.NivelEducativo.escuela),
+  ("coordinador_escuela", en.RolesUsuario.coordinador, en.NivelEducativo.escuela),
+  ("coordinador_liceo", en.RolesUsuario.coordinador, en.NivelEducativo.liceo),
 )
 
 

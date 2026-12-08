@@ -71,6 +71,7 @@ Thumbs.db
 # ==========================================
 # SKILLS DE DISEÑO INSTALADAS LOCALMENTE (Mikyx)
 # ==========================================
-frontend/.agents/
-frontend/.claude/
-frontend/skills-lock.json
+.opencode/
+.impeccable
+DESIGN.md
+PRODUCT.md
