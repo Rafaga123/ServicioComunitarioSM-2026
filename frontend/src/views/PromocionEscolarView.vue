@@ -1,6 +1,12 @@
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import {
+  ArrowRightIcon,
+  InformationCircleIcon,
+  MagnifyingGlassIcon,
+  XMarkIcon,
+} from '@heroicons/vue/24/outline'
+import {
   esAdministrador,
   etiquetaNivel,
   nivelActual,
@@ -14,6 +20,7 @@ import {
 } from '@/services/promocion'
 import { listarTodosGrados } from '@/services/grados'
 import { listarTodosEstudiantes } from '@/services/estudiantes'
+import { inp, lbl, btnP, btnS } from '@/components/gestion-academica/estilos'
 
 const CLAVE_CIERRES = 'promocion:cierres'
 
@@ -33,6 +40,7 @@ const errorCierre = ref('')
 const modalConfirmacionRef = ref(null)
 const estudiantesTerminal = reactive({ items: [], grado: null, cargando: false, error: '' })
 let solicitudEstudiantes = 0
+let focoAnterior = null
 
 // El cierre deja el período nuevo activo y abierto. Este estado evita que el
 // mismo navegador vuelva a cerrar dos veces seguidas (también tras un F5).
@@ -111,9 +119,17 @@ onMounted(cargarPeriodos)
 watch(
   () => confirmacion.abierta,
   async (abierta) => {
-    if (!abierta) return
-    await nextTick()
-    modalConfirmacionRef.value?.focus()
+    if (abierta) {
+      focoAnterior = document.activeElement
+      await nextTick()
+      modalConfirmacionRef.value?.focus()
+      return
+    }
+    const anterior = focoAnterior
+    focoAnterior = null
+    if (anterior instanceof HTMLElement && document.contains(anterior)) {
+      nextTick(() => anterior.focus())
+    }
   },
 )
 
@@ -293,215 +309,297 @@ async function confirmarCierre() {
     cerrando[nivel] = false
   }
 }
+
+const focoAnillo =
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-focus'
 </script>
 
 <template>
-  <main class="prom-view mx-auto w-full max-w-[1100px] font-sans">
-    <header class="prom-page-head">
-      <p class="prom-eyebrow">Gestión Académica</p>
-      <h1 class="prom-page-title">Promoción escolar y cierre de año</h1>
-      <p class="prom-page-desc">
-        Cada cierre promueve a los estudiantes al siguiente grado, egresa a quienes
-        terminan el ciclo y activa el período siguiente. Antes de confirmar puedes
-        marcar a los repitientes de 6° Grado o 5° Año. Es una operación definitiva.
-      </p>
-    </header>
+  <main
+    class="prom-planilla relative -m-6 min-h-[calc(100%+3rem)] bg-canvas px-6 py-6 font-ui text-ink selection:bg-accent-soft selection:text-ink md:-m-8 md:min-h-[calc(100%+4rem)] md:px-8 md:py-8"
+  >
+    <div class="mx-auto w-full max-w-[1320px]">
+      <!-- Cabecera institucional -->
+      <header>
+        <p class="text-[12px] font-semibold uppercase tracking-[0.1em] text-ink-muted">
+          Gestión Académica
+        </p>
+        <h1 class="mt-1 text-2xl font-semibold leading-tight tracking-[-0.01em] text-ink">
+          Promoción escolar y cierre de año
+        </h1>
+        <p class="mt-1.5 max-w-[75ch] text-[14px] leading-5 text-ink-soft">
+          Cada cierre promueve a los estudiantes al siguiente grado, egresa a quienes terminan el
+          ciclo y activa el período siguiente. Antes de confirmar puedes marcar a los repitientes de
+          6.º Grado o 5.º Año. Es una operación definitiva.
+        </p>
+        <p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-ink-muted">
+          <span>
+            Nivel de la sesión:
+            <span class="font-medium text-ink-soft">
+              {{ etiquetaNivel(nivelActual) || 'Todos los niveles' }}
+            </span>
+          </span>
+          <span class="text-line" aria-hidden="true">·</span>
+          <span>
+            <span class="font-data tabular-nums text-ink-soft">{{ nivelesVisibles.length }}</span>
+            {{ nivelesVisibles.length === 1 ? 'nivel disponible' : 'niveles disponibles' }}
+          </span>
+        </p>
+      </header>
 
-    <div v-if="error" role="alert" class="prom-alert prom-alert--error">
-      <span>{{ error }}</span>
-      <button type="button" class="prom-alert-retry" @click="cargarPeriodos">
-        Reintentar
-      </button>
-    </div>
-
-    <p v-if="aviso" role="status" class="prom-alert prom-alert--warn">
-      {{ aviso }}
-    </p>
-
-    <section
-      v-if="resultado"
-      role="status"
-      aria-live="polite"
-      class="prom-result"
-    >
-      <div class="prom-result-head">
-        <div>
-          <h2 class="m-0 text-base font-bold text-[#285d3b]">
-            Cierre de {{ etiquetaNivelCierre(resultado.nivel) }} completado
-          </h2>
-          <p class="mt-0.5 text-sm text-[#285d3b] tabular-nums">
-            Período {{ etiquetaPeriodo(resultado.periodoCerrado) }} →
-            {{ etiquetaPeriodo(resultado.periodoActivado) }}
-          </p>
-        </div>
+      <!-- Franja de error de carga -->
+      <div
+        v-if="error"
+        role="alert"
+        class="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-r-tag border-l-[3px] border-error bg-error-soft px-4 py-3 text-[14px] text-error"
+      >
+        <p><span class="font-semibold">Error de carga.</span> {{ error }}</p>
         <button
           type="button"
-          class="prom-result-close"
-          aria-label="Cerrar resumen del cierre"
-          @click="resultado = null"
+          class="shrink-0 text-[13px] font-semibold underline underline-offset-2"
+          @click="cargarPeriodos"
         >
-          ×
+          Reintentar
         </button>
       </div>
-      <ul class="mt-3 grid gap-2 text-sm text-[#233E47] tabular-nums sm:grid-cols-2 lg:grid-cols-3">
-        <li><b>{{ resultado.promovidos }}</b> estudiantes promovidos</li>
-        <li><b>{{ resultado.egresados }}</b> egresados</li>
-        <li><b>{{ resultado.retenidos }}</b> repitientes retenidos</li>
-        <li v-if="resultado.cruzados"><b>{{ resultado.cruzados }}</b> estudiantes del otro nivel</li>
-        <li><b>{{ resultado.secciones }}</b> secciones creadas</li>
-        <li><b>{{ resultado.asignaturas }}</b> asignaturas creadas</li>
-      </ul>
-      <p v-if="resultado.retenidos" class="mt-2.5 text-xs text-[#285d3b]">
-        Los repitientes conservaron su grado y se les asignó una sección disponible;
-        no se cuentan como promovidos ni egresados.
-      </p>
-      <ul v-if="resultado.advertencias.length" class="mt-3 list-disc pl-5 text-xs text-[#72520b]">
-        <li v-for="(advertencia, indice) in resultado.advertencias" :key="indice">
-          {{ advertencia }}
-        </li>
-      </ul>
-    </section>
 
-    <div class="grid gap-5 md:grid-cols-2">
+      <!-- Franja de aviso -->
+      <p
+        v-if="aviso"
+        role="status"
+        class="mt-5 rounded-r-tag border-l-[3px] border-warn bg-warn-soft px-4 py-3 text-[14px] font-medium text-warn"
+      >
+        {{ aviso }}
+      </p>
+
+      <!-- Resultado del cierre completado -->
       <section
-        v-for="opcion in nivelesVisibles"
-        :key="opcion.valor"
-        class="prom-card"
+        v-if="resultado"
+        role="status"
+        aria-live="polite"
+        class="mt-5 rounded-ctl border border-line border-l-[3px] border-l-ok bg-surface p-5"
       >
         <div class="flex items-start justify-between gap-3">
-          <div class="prom-card-head">
-            <div
-              class="prom-card-icon"
-              :class="opcion.valor === 'ESCUELA' ? 'prom-card-icon--escuela' : 'prom-card-icon--liceo'"
-            >
-              <svg
-                v-if="opcion.valor === 'ESCUELA'"
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 3 9.8 8.6 4 9.5v5.4c0 .8.9 1.4 1.8 1.9L12 17l5.2-.9c.9-.5 1.8-1.1 1.8-1.9V9.5l-5.8-.9z" />
-                <path d="M12 17v5" />
-              </svg>
-              <svg
-                v-else
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M22 10 12 5 2 10l10 5 10-5z" />
-                <path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5" />
-              </svg>
-            </div>
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ok">
+              Operación completada
+            </p>
+            <h2 class="mt-0.5 text-[16px] font-semibold text-ink">
+              Cierre de {{ etiquetaNivelCierre(resultado.nivel) }} completado
+            </h2>
+            <p class="mt-0.5 font-data text-[13px] tabular-nums text-ink-soft">
+              Período {{ etiquetaPeriodo(resultado.periodoCerrado) }} →
+              {{ etiquetaPeriodo(resultado.periodoActivado) }}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-tag border border-line-field bg-surface text-ink-soft transition-colors hover:bg-surface-inset hover:text-ink"
+            :class="focoAnillo"
+            aria-label="Cerrar resumen del cierre"
+            @click="resultado = null"
+          >
+            <XMarkIcon class="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <ul class="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          <li class="rounded-ctl border border-line-soft bg-surface-inset px-3.5 py-2.5 text-[13px] text-ink-soft">
+            <span class="font-data text-[15px] font-semibold tabular-nums text-ink">
+              {{ resultado.promovidos }}
+            </span>
+            estudiantes promovidos
+          </li>
+          <li class="rounded-ctl border border-line-soft bg-surface-inset px-3.5 py-2.5 text-[13px] text-ink-soft">
+            <span class="font-data text-[15px] font-semibold tabular-nums text-ink">
+              {{ resultado.egresados }}
+            </span>
+            egresados
+          </li>
+          <li class="rounded-ctl border border-line-soft bg-surface-inset px-3.5 py-2.5 text-[13px] text-ink-soft">
+            <span class="font-data text-[15px] font-semibold tabular-nums text-ink">
+              {{ resultado.retenidos }}
+            </span>
+            repitientes retenidos
+          </li>
+          <li
+            v-if="resultado.cruzados"
+            class="rounded-ctl border border-line-soft bg-surface-inset px-3.5 py-2.5 text-[13px] text-ink-soft"
+          >
+            <span class="font-data text-[15px] font-semibold tabular-nums text-ink">
+              {{ resultado.cruzados }}
+            </span>
+            estudiantes del otro nivel
+          </li>
+          <li class="rounded-ctl border border-line-soft bg-surface-inset px-3.5 py-2.5 text-[13px] text-ink-soft">
+            <span class="font-data text-[15px] font-semibold tabular-nums text-ink">
+              {{ resultado.secciones }}
+            </span>
+            secciones creadas
+          </li>
+          <li class="rounded-ctl border border-line-soft bg-surface-inset px-3.5 py-2.5 text-[13px] text-ink-soft">
+            <span class="font-data text-[15px] font-semibold tabular-nums text-ink">
+              {{ resultado.asignaturas }}
+            </span>
+            asignaturas creadas
+          </li>
+        </ul>
+
+        <p v-if="resultado.retenidos" class="mt-3 text-[13px] leading-5 text-ink-soft">
+          Los repitientes conservaron su grado y se les asignó una sección disponible; no se cuentan
+          como promovidos ni egresados.
+        </p>
+
+        <ul
+          v-if="resultado.advertencias.length"
+          class="mt-3 list-disc space-y-1 rounded-r-tag border-l-[3px] border-warn bg-warn-soft py-2.5 pl-8 pr-4 text-[13px] text-warn"
+        >
+          <li v-for="(advertencia, indice) in resultado.advertencias" :key="indice">
+            {{ advertencia }}
+          </li>
+        </ul>
+      </section>
+
+      <!-- Tarjetas de cierre por nivel -->
+      <div class="mt-5 grid gap-5 md:grid-cols-2">
+        <section
+          v-for="opcion in nivelesVisibles"
+          :key="opcion.valor"
+          class="flex flex-col rounded-ctl border border-line bg-surface p-5 md:p-6"
+        >
+          <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
-              <h2 class="m-0 text-lg font-bold text-[#1b2a47]">
+              <h2 class="text-[16px] font-semibold text-ink">
                 {{ opcion.etiqueta }}
               </h2>
-              <p class="mt-1 text-sm leading-relaxed text-[#4a5a63]">
+              <p class="mt-1 text-[14px] leading-5 text-ink-soft">
                 {{ opcion.descripcion }}
               </p>
             </div>
+
+            <span
+              v-if="nivelCerrado(opcion.valor)"
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-tag border border-line bg-surface-inset px-2 py-0.5 text-[12px] font-medium text-ink-soft"
+            >
+              <span class="h-1.5 w-1.5 rounded-full bg-ink-muted" aria-hidden="true"></span>
+              Cerrado
+            </span>
+            <span
+              v-else
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-tag border border-ok/30 bg-ok-soft px-2 py-0.5 text-[12px] font-medium text-ok"
+            >
+              <span class="h-1.5 w-1.5 rounded-full bg-ok" aria-hidden="true"></span>
+              En curso
+            </span>
           </div>
-          <span
-            class="prom-badge"
-            :class="nivelCerrado(opcion.valor) ? 'prom-badge--cerrado' : 'prom-badge--activo'"
+
+          <!-- Transición de períodos -->
+          <div
+            class="mt-5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 rounded-ctl border border-line-soft bg-surface-inset px-4 py-3.5"
           >
-            {{ nivelCerrado(opcion.valor) ? 'Cerrado' : 'En curso' }}
-          </span>
-        </div>
+            <div class="min-w-0">
+              <p class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                Período que cierra
+              </p>
+              <p class="mt-1 flex min-h-[28px] items-center font-data text-[20px] font-semibold leading-tight tabular-nums text-ink sm:text-[22px]">
+                <span
+                  v-if="cargando"
+                  class="inline-block h-5 w-28 animate-pulse rounded-tag bg-line-soft motion-reduce:animate-none"
+                  aria-label="Cargando período"
+                ></span>
+                <template v-else>{{ etiquetaPeriodo(anioCierre(opcion.valor)) }}</template>
+              </p>
+            </div>
 
-        <div class="prom-periodo">
-          <div class="prom-periodo-col">
-            <p>Período que cierra</p>
-            <p class="prom-periodo-year">
-              <span v-if="cargando" class="prom-skeleton-year" aria-label="Cargando período"></span>
-              <template v-else>{{ etiquetaPeriodo(anioCierre(opcion.valor)) }}</template>
-            </p>
+            <div class="flex items-center justify-center text-ink-muted" aria-hidden="true">
+              <ArrowRightIcon class="h-5 w-5" />
+            </div>
+
+            <div class="min-w-0">
+              <p class="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                Nuevo período
+              </p>
+              <p class="mt-1 flex min-h-[28px] items-center font-data text-[20px] font-semibold leading-tight tabular-nums text-accent sm:text-[22px]">
+                <span
+                  v-if="cargando"
+                  class="inline-block h-5 w-28 animate-pulse rounded-tag bg-line-soft motion-reduce:animate-none"
+                  aria-hidden="true"
+                ></span>
+                <template v-else>{{ etiquetaPeriodo(anioSiguiente(opcion.valor)) }}</template>
+              </p>
+            </div>
           </div>
-          <div class="prom-periodo-arrow" aria-hidden="true">→</div>
-          <div class="prom-periodo-col prom-periodo-col--nuevo">
-            <p>Nuevo período</p>
-            <p class="prom-periodo-year prom-periodo-year--nuevo">
-              <span v-if="cargando" class="prom-skeleton-year" aria-hidden="true"></span>
-              <template v-else>{{ etiquetaPeriodo(anioSiguiente(opcion.valor)) }}</template>
-            </p>
+
+          <!-- Mensajes operativos de estado -->
+          <p
+            v-if="cierreReciente[opcion.valor]"
+            class="mt-3.5 rounded-r-tag border-l-[3px] border-ok bg-ok-soft px-3.5 py-2.5 text-[13px] leading-5 text-ok"
+          >
+            {{
+              cierreReciente[opcion.valor].origen === 'externo'
+                ? 'El período ya estaba cerrado; se actualizó el estado:'
+                : 'Cierre realizado en este navegador:'
+            }}
+            <span class="font-data font-semibold tabular-nums">
+              {{ etiquetaPeriodo(cierreReciente[opcion.valor].periodoCerrado) }} →
+              {{ etiquetaPeriodo(cierreReciente[opcion.valor].periodoActivado) }}
+            </span>.
+            El botón queda bloqueado para evitar un doble cierre.
+          </p>
+
+          <p
+            v-else-if="!cargando && !periodos[opcion.valor]?.anio"
+            class="mt-3.5 text-[13px] leading-5 text-ink-muted"
+          >
+            No hay un período lectivo activo configurado para {{ etiquetaNivelCierre(opcion.valor).toLowerCase() }}.
+          </p>
+
+          <p
+            v-if="!esAdministrador && nivelActual !== opcion.valor"
+            class="mt-3 text-[13px] text-ink-muted"
+          >
+            Solo el coordinador de {{ etiquetaNivelCierre(opcion.valor) }} puede cerrar este nivel.
+          </p>
+
+          <div class="mt-auto pt-5">
+            <button
+              type="button"
+              :class="[btnP, 'w-full']"
+              :disabled="!puedeCerrar(opcion.valor)"
+              @click="pedirCierre(opcion.valor)"
+            >
+              {{
+                cerrando[opcion.valor]
+                  ? 'Cerrando…'
+                  : cierreReciente[opcion.valor]
+                    ? 'Cierre completado'
+                    : 'Cerrar año'
+              }}
+            </button>
           </div>
-        </div>
+        </section>
+      </div>
 
-        <p v-if="cierreReciente[opcion.valor]" class="mt-3.5 text-xs leading-relaxed text-[#285d3b]">
-          {{ cierreReciente[opcion.valor].origen === 'externo'
-            ? 'El período ya estaba cerrado; se actualizó el estado:'
-            : 'Cierre realizado en este navegador:' }}
-          {{ etiquetaPeriodo(cierreReciente[opcion.valor].periodoCerrado) }} →
-          {{ etiquetaPeriodo(cierreReciente[opcion.valor].periodoActivado) }}.
-          El botón queda bloqueado para evitar un doble cierre.
-        </p>
-
-        <p
-          v-else-if="!cargando && !periodos[opcion.valor]?.anio"
-          class="mt-3.5 text-xs leading-relaxed text-[#5b6a72]"
-        >
-          No hay un período lectivo activo configurado para {{ etiquetaNivelCierre(opcion.valor).toLowerCase() }}.
-        </p>
-
-        <p v-if="!esAdministrador && nivelActual !== opcion.valor" class="mt-3 text-xs text-[#5b6a72]">
-          Solo el coordinador de {{ etiquetaNivelCierre(opcion.valor) }} puede cerrar este nivel.
-        </p>
-
-        <button
-          type="button"
-          class="prom-btn-cerrar"
-          :disabled="!puedeCerrar(opcion.valor)"
-          @click="pedirCierre(opcion.valor)"
-        >
-          {{ cerrando[opcion.valor]
-            ? 'Cerrando…'
-            : cierreReciente[opcion.valor]
-              ? 'Cierre completado'
-              : 'Cerrar año' }}
-        </button>
-      </section>
-    </div>
-
-    <div class="prom-nota">
-      <svg
-        class="prom-nota-icon"
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
+      <!-- Nota operativa -->
+      <div
+        class="mt-5 flex items-start gap-2.5 rounded-ctl border border-line bg-surface px-4 py-3 text-[13px] leading-5 text-ink-soft"
       >
-        <circle cx="12" cy="12" r="10" />
-        <path d="M12 16v-4" />
-        <path d="M12 8h.01" />
-      </svg>
-      <p class="m-0 text-xs leading-relaxed text-[#334155]">
-        Nivel de la sesión: {{ etiquetaNivel(nivelActual) || 'Todos los niveles' }}.
-        El cierre no genera PDFs; los listados se descargan desde Gestión Académica.
-      </p>
+        <InformationCircleIcon
+          class="mt-0.5 h-[18px] w-[18px] shrink-0 text-ink-muted"
+          aria-hidden="true"
+        />
+        <p>
+          El cierre de año no genera archivos PDF automáticamente; los listados y constancias del
+          nuevo período se descargan desde el módulo de Gestión Académica.
+        </p>
+      </div>
     </div>
 
+    <!-- Modal de confirmación y selección de repitientes -->
     <Teleport to="body">
       <div
         v-if="confirmacion.abierta"
-        class="prom-backdrop"
+        class="fixed inset-0 z-50 grid place-items-center bg-ink/50 p-4 font-ui"
         @click.self="cancelarCierre"
         @keydown.esc="cancelarCierre"
       >
@@ -511,136 +609,192 @@ async function confirmarCierre() {
           aria-modal="true"
           aria-labelledby="prom-modal-titulo"
           tabindex="-1"
-          class="prom-modal focus:outline-none"
+          class="flex max-h-[calc(100dvh-2rem)] w-full max-w-[660px] flex-col overflow-hidden rounded-modal border border-line bg-surface text-ink shadow-[0_8px_24px_rgba(27,42,47,0.18)] focus:outline-none"
           @keydown.esc="cancelarCierre"
         >
-          <div class="border-b border-[#e3e8ee] px-6 pb-4 pt-6">
-            <h2 id="prom-modal-titulo" class="m-0 text-lg font-bold text-[#1b2a47]">
-              Cerrar {{ etiquetaNivelCierre(confirmacion.nivel) }}
-            </h2>
-            <p class="mt-2 text-sm leading-relaxed text-[#4a5a63]">
-              Se cerrará el período
-              <b>{{ etiquetaPeriodo(anioCierre(confirmacion.nivel)) }}</b>
-              y se activará el
-              <b>{{ etiquetaPeriodo(anioSiguiente(confirmacion.nivel)) }}.</b>
-              Esta acción es definitiva y no se puede deshacer.
-            </p>
-          </div>
+          <!-- Cabecera del modal -->
+          <header class="flex items-start justify-between gap-4 border-b border-line bg-surface px-6 py-4">
+            <div class="min-w-0">
+              <p class="text-[11px] font-semibold uppercase tracking-[0.04em] text-error">
+                Confirmación definitiva
+              </p>
+              <h2 id="prom-modal-titulo" class="mt-0.5 text-[18px] font-semibold text-ink">
+                Cerrar {{ etiquetaNivelCierre(confirmacion.nivel) }}
+              </h2>
+              <p class="mt-1.5 text-[14px] leading-5 text-ink-soft">
+                Se cerrará el período
+                <span class="font-data font-semibold tabular-nums text-ink">
+                  {{ etiquetaPeriodo(anioCierre(confirmacion.nivel)) }}
+                </span>
+                y se activará el
+                <span class="font-data font-semibold tabular-nums text-ink">
+                  {{ etiquetaPeriodo(anioSiguiente(confirmacion.nivel)) }}
+                </span>.
+                Esta acción no se puede deshacer.
+              </p>
+            </div>
 
-          <div class="flex-1 overflow-y-auto overscroll-contain px-6 py-4">
+            <button
+              type="button"
+              aria-label="Cerrar ventana"
+              :disabled="cerrando[confirmacion.nivel]"
+              class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ctl border border-line-field bg-surface text-ink-soft transition-colors hover:bg-surface-inset hover:text-ink disabled:opacity-50"
+              :class="focoAnillo"
+              @click="cancelarCierre"
+            >
+              <XMarkIcon class="h-4 w-4" aria-hidden="true" />
+            </button>
+          </header>
+
+          <!-- Cuerpo desplazable: repitientes -->
+          <div class="flex-1 overflow-y-auto overscroll-contain px-6 py-5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="min-w-0">
-                <p class="m-0 text-sm font-bold text-[#1b2a47]">Repitientes (opcional)</p>
-                <p class="mt-0.5 text-xs text-[#5b6a72]">
+                <p class="text-[15px] font-semibold text-ink">Repitientes (opcional)</p>
+                <p class="mt-0.5 text-[12px] text-ink-muted">
                   Solo se muestran estudiantes activos de
                   {{ estudiantesTerminal.grado?.nombre || 'grado terminal' }}
-                  del período {{ anioCierre(confirmacion.nivel) }}.
+                  del período
+                  <span class="font-data tabular-nums">{{ anioCierre(confirmacion.nivel) }}</span>.
                 </p>
               </div>
               <div class="flex items-center gap-2">
                 <button
                   v-if="retenidos.length"
                   type="button"
-                  class="text-xs font-semibold text-[#304bbc] underline hover:text-[#253d9f]"
+                  class="rounded-tag px-2 py-1 text-[12px] font-semibold text-accent underline-offset-2 transition-colors hover:bg-accent-soft hover:underline"
+                  :class="focoAnillo"
                   @click="retenidos = []"
                 >
                   Limpiar
                 </button>
-                <span class="rounded-full bg-[#eef1fa] px-3 py-1 text-xs font-bold text-[#253d9f] tabular-nums">
+                <span
+                  class="inline-flex items-center rounded-tag border border-line bg-surface-inset px-2.5 py-0.5 font-data text-[12px] font-medium tabular-nums text-ink-soft"
+                >
                   {{ retenidos.length }} {{ retenidos.length === 1 ? 'seleccionado' : 'seleccionados' }}
                 </span>
               </div>
             </div>
 
-            <input
-              v-model="filtroEstudiante"
-              type="search"
-              autocomplete="off"
-              aria-label="Filtrar estudiantes del grado terminal"
-              placeholder="Buscar por nombre, cédula o sección"
-              class="prom-input mt-3"
-            />
+            <div class="relative mt-3">
+              <MagnifyingGlassIcon
+                class="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-muted"
+                aria-hidden="true"
+              />
+              <input
+                v-model="filtroEstudiante"
+                type="search"
+                autocomplete="off"
+                spellcheck="false"
+                aria-label="Filtrar estudiantes del grado terminal"
+                placeholder="Buscar por nombre, cédula o sección"
+                class="pl-9 pr-10 [&::-webkit-search-cancel-button]:appearance-none"
+                :class="inp"
+              />
+              <button
+                v-if="filtroEstudiante"
+                type="button"
+                class="absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-tag text-ink-muted transition-colors hover:bg-surface-inset hover:text-ink"
+                :class="focoAnillo"
+                aria-label="Limpiar búsqueda de estudiante"
+                @click="filtroEstudiante = ''"
+              >
+                <XMarkIcon class="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
 
-            <p v-if="estudiantesTerminal.cargando" class="py-8 text-center text-sm text-[#5b6a72]">
+            <p v-if="estudiantesTerminal.cargando" class="py-8 text-center text-[14px] text-ink-muted">
               Cargando estudiantes…
             </p>
-            <div v-else-if="estudiantesTerminal.error" role="alert" class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#fdf1f0] px-3 py-2 text-sm font-semibold text-[#8a1c14]">
+            <div
+              v-else-if="estudiantesTerminal.error"
+              role="alert"
+              class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-r-tag border-l-[3px] border-error bg-error-soft px-4 py-3 text-[14px] font-medium text-error"
+            >
               <span>{{ estudiantesTerminal.error }}</span>
               <button
                 type="button"
-                class="font-bold underline"
+                class="text-[13px] font-semibold underline underline-offset-2"
                 @click="cargarEstudiantesTerminales(confirmacion.nivel)"
               >
                 Reintentar
               </button>
             </div>
-            <p v-else-if="!estudiantesFiltrados.length" class="py-8 text-center text-sm text-[#5b6a72]">
-              {{ filtroEstudiante
-                ? 'Ningún estudiante coincide con la búsqueda.'
-                : 'No hay estudiantes activos en este grado para el período.' }}
+            <p v-else-if="!estudiantesFiltrados.length" class="py-8 text-center text-[14px] text-ink-muted">
+              {{
+                filtroEstudiante
+                  ? 'Ningún estudiante coincide con la búsqueda.'
+                  : 'No hay estudiantes activos en este grado para el período.'
+              }}
             </p>
             <div
               v-else
-              class="mt-3 max-h-64 divide-y divide-[#e3e8ee] overflow-y-auto overscroll-contain rounded-xl border border-[#d5dbe6] bg-white"
+              class="mt-3 max-h-60 divide-y divide-line-soft overflow-y-auto overscroll-contain rounded-ctl border border-line bg-surface"
             >
               <label
                 v-for="estudiante in estudiantesFiltrados"
                 :key="estudiante.id"
-                class="flex cursor-pointer items-center gap-3 px-3 py-2.5 transition-colors hover:bg-[#f6f9fe]"
+                class="flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-surface-inset"
               >
                 <input
                   v-model="retenidos"
                   type="checkbox"
                   :value="estudiante.id"
-                  class="h-4 w-4 shrink-0 accent-[#304bbc]"
+                  class="h-4 w-4 shrink-0 rounded-tag border-line-field accent-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-focus"
                 />
                 <span class="min-w-0 flex-1">
                   <span
-                    class="block truncate text-sm font-semibold text-[#16202b]"
+                    class="block truncate text-[14px] font-medium text-ink"
                     :title="nombreCompleto(estudiante)"
                   >
                     {{ nombreCompleto(estudiante) }}
                   </span>
-                  <span class="block truncate text-xs text-[#5b6a72] tabular-nums">
+                  <span class="block truncate font-data text-[12px] tabular-nums text-ink-muted">
                     {{ estudiante.cedula ? `V-${estudiante.cedula}` : '—' }} · Sección {{ estudiante.seccionLetra || '—' }}
                   </span>
                 </span>
               </label>
             </div>
 
-            <p class="mt-2.5 text-xs leading-relaxed text-[#5b6a72]">
-              Los marcados repetirán el mismo grado. En el período siguiente se les
-              asignará una sección disponible: la misma letra si existe, o la que
-              tenga menos estudiantes. No serán promovidos ni egresados; el resto
-              sigue el flujo normal.
+            <p class="mt-3 text-[12px] leading-5 text-ink-muted">
+              Los marcados repetirán el mismo grado. En el período siguiente se les asignará una
+              sección disponible: la misma letra si existe, o la que tenga menos estudiantes. No
+              serán promovidos ni egresados; el resto sigue el flujo normal.
             </p>
           </div>
 
-          <div class="border-t border-[#e3e8ee] px-6 pb-6 pt-4">
-            <label class="block">
-              <span class="text-xs font-semibold text-[#414752]">
-                Para confirmar, escribe el año
-                <b class="text-[#16202b] tabular-nums">{{ anioCierre(confirmacion.nivel) }}</b>
+          <!-- Pie del modal: validación por año y acciones -->
+          <footer class="border-t border-line bg-surface-inset px-6 py-4">
+            <label for="prom-confirmar-anio" :class="lbl">
+              Para confirmar, escribe el año
+              <span class="font-data font-semibold tabular-nums text-ink">
+                {{ anioCierre(confirmacion.nivel) }}
               </span>
-              <input
-                v-model="textoConfirmacion"
-                type="text"
-                inputmode="numeric"
-                autocomplete="off"
-                :placeholder="String(anioCierre(confirmacion.nivel) || '')"
-                class="prom-input mt-1 tabular-nums"
-                @keydown.enter.prevent="confirmarCierre"
-              />
             </label>
+            <input
+              id="prom-confirmar-anio"
+              v-model="textoConfirmacion"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              :placeholder="String(anioCierre(confirmacion.nivel) || '')"
+              class="mt-1.5 font-data tabular-nums"
+              :class="inp"
+              @keydown.enter.prevent="confirmarCierre"
+            />
 
-            <p v-if="errorCierre" role="alert" class="mt-3 rounded-lg bg-[#fdf1f0] px-3 py-2 text-sm font-semibold text-[#8a1c14]">
+            <p
+              v-if="errorCierre"
+              role="alert"
+              class="mt-3 rounded-r-tag border-l-[3px] border-error bg-error-soft px-4 py-3 text-[14px] font-medium text-error"
+            >
               {{ errorCierre }}
             </p>
 
-            <div class="mt-5 flex flex-wrap justify-end gap-3">
+            <div class="mt-4 flex flex-wrap justify-end gap-3">
               <button
                 type="button"
-                class="prom-btn-cancelar"
+                :class="btnS"
                 :disabled="cerrando[confirmacion.nivel]"
                 @click="cancelarCierre"
               >
@@ -648,14 +802,15 @@ async function confirmarCierre() {
               </button>
               <button
                 type="button"
-                class="prom-btn-confirmar"
+                class="inline-flex h-10 items-center justify-center rounded-ctl bg-error px-4 text-[15px] font-medium text-surface transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                :class="focoAnillo"
                 :disabled="!puedeConfirmar"
                 @click="confirmarCierre"
               >
                 {{ cerrando[confirmacion.nivel] ? 'Cerrando…' : 'Confirmar cierre' }}
               </button>
             </div>
-          </div>
+          </footer>
         </div>
       </div>
     </Teleport>
@@ -663,539 +818,27 @@ async function confirmarCierre() {
 </template>
 
 <style scoped>
-/* ───────────── Tokens ───────────── */
-.prom-view {
-  --line: rgba(15, 23, 42, 0.08);
-  --line-strong: rgba(15, 23, 42, 0.14);
-  --ink: #16202b;
-  --ink-soft: #64748b;
-  --brand: #304bbc;
-  --brand-strong: #253d9f;
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --shadow-clay:
-    0 16px 32px -8px rgba(30, 41, 59, 0.11),
-    0 4px 12px -2px rgba(48, 75, 188, 0.06),
-    inset 0 2px 3px rgba(255, 255, 255, 0.95),
-    inset 0 -3px 6px rgba(148, 163, 184, 0.14);
-  color: var(--ink);
-  padding-top: 88px;
+.prom-planilla {
+  scrollbar-color: #b8c2d3 #f1f4f5;
+  scrollbar-width: thin;
 }
-
-/* ───────────── Encabezado ───────────── */
-.prom-page-head {
-  margin-bottom: 20px;
+.prom-planilla * {
+  scrollbar-color: #b8c2d3 #f1f4f5;
+  scrollbar-width: thin;
 }
-
-.prom-eyebrow {
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+.prom-planilla ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
 }
-
-.prom-page-title {
-  margin: 2px 0 0;
-  color: var(--ink);
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.024em;
+.prom-planilla ::-webkit-scrollbar-track {
+  background: #f1f4f5;
 }
-
-.prom-page-desc {
-  max-width: 72ch;
-  margin: 6px 0 0;
-  color: #4a5a63;
-  font-size: 13.5px;
-  line-height: 1.55;
-}
-
-/* ───────────── Avisos y resultado ───────────── */
-.prom-alert {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 16px;
-  padding: 11px 15px;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.prom-alert--error {
-  border-color: rgba(178, 59, 50, 0.22);
-  background: #fdf1f0;
-  color: #8a1c14;
-}
-
-.prom-alert--warn {
-  border-color: rgba(114, 82, 11, 0.2);
-  background: #faedc8;
-  color: #72520b;
-}
-
-.prom-alert-retry {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font-weight: 700;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.prom-result {
-  margin-bottom: 20px;
-  padding: 18px 20px;
-  border: 1px solid #b7d8c4;
-  border-radius: 20px;
-  background: #f2fbf5;
-  box-shadow: 0 10px 24px -18px rgba(40, 93, 59, 0.35);
-}
-
-.prom-result-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.prom-result-close {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  border: 0;
+.prom-planilla ::-webkit-scrollbar-thumb {
+  background: #c3ccd6;
+  border: 2px solid #f1f4f5;
   border-radius: 8px;
-  background: transparent;
-  color: #285d3b;
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    transform 150ms var(--ease-out),
-    background-color 150ms ease;
 }
-
-.prom-result-close:active {
-  transform: scale(0.92);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .prom-result-close:hover {
-    background: rgba(40, 93, 59, 0.1);
-  }
-}
-
-/* ───────────── Tarjetas de cierre (Claymorphism) ───────────── */
-.prom-card {
-  display: flex;
-  flex-direction: column;
-  padding: 24px;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 22px;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(14px);
-  box-shadow: var(--shadow-clay);
-}
-
-.prom-card-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  min-width: 0;
-}
-
-.prom-card-icon {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  flex-shrink: 0;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow:
-    0 10px 18px -10px rgba(30, 41, 59, 0.18),
-    inset 0 2px 3px rgba(255, 255, 255, 0.95),
-    inset 0 -3px 6px rgba(148, 163, 184, 0.14);
-}
-
-.prom-card-icon--escuela {
-  color: #304bbc;
-}
-
-.prom-card-icon--liceo {
-  color: #3b4a5a;
-}
-
-.prom-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  white-space: nowrap;
-  padding: 4px 12px;
-  border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow:
-    inset 0 1px 1.5px rgba(255, 255, 255, 0.75),
-    inset 0 -1.5px 2.5px rgba(15, 23, 42, 0.08);
-  font-size: 12px;
-  font-weight: 700;
-  color: #253d9f;
-}
-
-.prom-badge::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 9999px;
-  background: #8fa3b8;
-}
-
-.prom-badge--activo::before {
-  background: #059669;
-}
-
-.prom-badge--cerrado {
-  color: #5b6a72;
-}
-
-/* ───────────── Período (Clay inset) ───────────── */
-.prom-periodo {
-  margin-top: 20px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 14px;
-  border-radius: 14px;
-  background: #eef2f8;
-  box-shadow:
-    inset 0 2px 4px rgba(15, 23, 42, 0.08),
-    inset 0 -1px 2px rgba(255, 255, 255, 0.85);
-  padding: 18px;
-}
-
-.prom-periodo-col {
-  min-width: 0;
-}
-
-.prom-periodo-col p:first-child {
-  margin: 0 0 4px;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #5b6a72;
-}
-
-.prom-periodo-year {
-  margin: 0;
-  min-height: 32px;
-  display: flex;
-  align-items: center;
-  font-size: clamp(20px, 3vw, 26px);
-  font-weight: 700;
-  line-height: 1.2;
-  color: #1b2a47;
-  font-variant-numeric: tabular-nums;
-}
-
-.prom-periodo-year--nuevo {
-  color: #304bbc;
-}
-
-.prom-skeleton-year {
-  display: inline-block;
-  width: 112px;
-  height: 22px;
-  border-radius: 7px;
-  background: rgba(148, 163, 184, 0.28);
-  animation: prom-pulse 1.4s ease-in-out infinite;
-}
-
-.prom-periodo-arrow {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow:
-    inset 0 2px 3px rgba(255, 255, 255, 0.95),
-    inset 0 -3px 6px rgba(148, 163, 184, 0.14);
-  color: #304bbc;
-  font-size: 18px;
-  font-weight: 700;
-}
-
-/* ───────────── Botón Cerrar año (Clay) ───────────── */
-.prom-btn-cerrar {
-  margin-top: auto;
-  padding-top: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  border: 0;
-  border-radius: 14px;
-  background: linear-gradient(135deg, #3a57cf, #253d9f);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-  box-shadow:
-    0 10px 20px -10px rgba(48, 75, 188, 0.55),
-    inset 0 2px 2px rgba(255, 255, 255, 0.3),
-    inset 0 -3px 5px rgba(15, 23, 42, 0.25);
-  transition:
-    transform 160ms var(--ease-out),
-    filter 180ms ease,
-    box-shadow 180ms var(--ease-out),
-    opacity 180ms ease;
-}
-
-.prom-btn-cerrar:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
-.prom-btn-cerrar:focus-visible {
-  outline: 2px solid #3454c5;
-  outline-offset: 2px;
-}
-
-.prom-btn-cerrar:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-  transform: none;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .prom-btn-cerrar:hover:not(:disabled) {
-    filter: brightness(1.05);
-    box-shadow:
-      0 14px 24px -10px rgba(48, 75, 188, 0.65),
-      inset 0 2px 2px rgba(255, 255, 255, 0.35),
-      inset 0 -3px 5px rgba(15, 23, 42, 0.25);
-  }
-}
-
-.prom-card > .prom-btn-cerrar {
-  margin-top: 20px;
-}
-
-/* ───────────── Nota inferior (Clay strip) ───────────── */
-.prom-nota {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin-top: 20px;
-  padding: 12px 16px;
-  border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(10px);
-}
-
-.prom-nota-icon {
-  flex-shrink: 0;
-  margin-top: 1px;
-  color: #414b57;
-}
-
-.prom-nota p {
-  margin: 0;
-  font-size: 12px;
-  color: #334155;
-}
-
-/* ───────────── Modal confirmación (Clay) ───────────── */
-.prom-backdrop {
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: rgba(12, 28, 34, 0.55);
-  font-family: inherit;
-  animation: prom-backdrop-in 180ms ease-out both;
-}
-
-.prom-modal {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100dvh - 2rem);
-  width: 100%;
-  max-width: 42rem;
-  overflow: hidden;
-  border-radius: 22px;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(14px);
-  box-shadow:
-    0 16px 32px -8px rgba(30, 41, 59, 0.14),
-    0 4px 12px -2px rgba(48, 75, 188, 0.08),
-    inset 0 2px 3px rgba(255, 255, 255, 0.95),
-    inset 0 -3px 6px rgba(148, 163, 184, 0.14);
-  animation: prom-modal-in 220ms var(--ease-out) both;
-}
-
-.prom-input {
-  width: 100%;
-  min-height: 38px;
-  padding: 8px 12px;
-  border: 1px solid rgba(15, 23, 42, 0.16);
-  border-radius: 10px;
-  background: #fff;
-  color: #16202b;
-  font-size: 13.5px;
-  transition:
-    border-color 150ms ease,
-    box-shadow 150ms ease;
-}
-
-.prom-input:focus {
-  outline: none;
-  border-color: #3454c5;
-  box-shadow: 0 0 0 3px rgba(52, 84, 197, 0.14);
-}
-
-.prom-btn-cancelar {
-  min-height: 42px;
-  padding: 0 18px;
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.92);
-  color: #414752;
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
-.prom-btn-confirmar {
-  min-height: 42px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #c12b20, #8f1c12);
-  color: #fff;
-  font-size: 13.5px;
-  font-weight: 700;
-  box-shadow:
-    0 10px 20px -10px rgba(180, 35, 24, 0.55),
-    inset 0 2px 2px rgba(255, 255, 255, 0.3),
-    inset 0 -3px 5px rgba(15, 23, 42, 0.25);
-}
-
-.prom-btn-cancelar:active:not(:disabled),
-.prom-btn-confirmar:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
-.prom-btn-cancelar,
-.prom-btn-confirmar {
-  cursor: pointer;
-  transition:
-    transform 160ms var(--ease-out),
-    background-color 180ms ease,
-    filter 180ms ease,
-    box-shadow 180ms var(--ease-out),
-    opacity 180ms ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .prom-btn-cancelar:hover:not(:disabled) {
-    background: #f6f8fb;
-    border-color: rgba(15, 23, 42, 0.2);
-  }
-
-  .prom-btn-confirmar:hover:not(:disabled) {
-    filter: brightness(1.06);
-  }
-}
-
-.prom-btn-cancelar:disabled,
-.prom-btn-confirmar:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.prom-btn-cancelar:focus-visible,
-.prom-btn-confirmar:focus-visible {
-  outline: 2px solid #3454c5;
-  outline-offset: 2px;
-}
-
-/* ───────────── Animaciones y accesibilidad ───────────── */
-@keyframes prom-backdrop-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes prom-modal-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes prom-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .prom-btn-cerrar,
-  .prom-btn-cancelar,
-  .prom-btn-confirmar,
-  .prom-result-close {
-    transition-duration: 1ms;
-  }
-
-  .prom-btn-cerrar:active,
-  .prom-btn-cancelar:active,
-  .prom-btn-confirmar:active,
-  .prom-result-close:active {
-    transform: none;
-  }
-
-  .prom-backdrop,
-  .prom-modal {
-    animation: prom-backdrop-in 180ms ease both;
-  }
-
-  .prom-skeleton-year {
-    animation: none;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .prom-card,
-  .prom-nota,
-  .prom-modal {
-    background: #fff;
-    backdrop-filter: none;
-  }
+.prom-planilla ::-webkit-scrollbar-thumb:hover {
+  background: #a8b4c2;
 }
 </style>
