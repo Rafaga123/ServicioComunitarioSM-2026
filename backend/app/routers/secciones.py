@@ -144,23 +144,25 @@ def _validar_duplicado_seccion(
     )
 
 
-def _tiene_dependencias(session: Session, seccion: Secciones) -> bool:
-  estudiantes = session.exec(
-    select(Estudiantes).where(
-      Estudiantes.id_seccion == seccion.id,
-      Estudiantes.fecha_eliminacion.is_(None),
-    )
-  ).first()
-  if estudiantes:
-    return True
-
+def _tiene_estudiantes(session: Session, seccion: Secciones) -> bool:
   return bool(
+    session.exec(
+      select(Estudiantes).where(
+        Estudiantes.id_seccion == seccion.id,
+        Estudiantes.fecha_eliminacion.is_(None),
+      )
+    ).first()
+  )
+
+
+def _horarios_activos_seccion(session: Session, seccion: Secciones) -> list[Horarios]:
+  return list(
     session.exec(
       select(Horarios).where(
         Horarios.id_seccion == seccion.id,
         Horarios.fecha_eliminacion.is_(None),
       )
-    ).first()
+    ).all()
   )
 
 
@@ -326,22 +328,34 @@ def eliminar_seccion(
   session: Session = Depends(get_session),
   usuario_actual: Usuarios = Depends(requerir_academico),
 ) -> None:
-  """Marca una sección como eliminada si no tiene dependencias."""
+  """Marca una sección como eliminada si no tiene estudiantes activos."""
   seccion_db = _obtener_seccion_activa(session, seccion_id)
   validar_acceso_nivel(usuario_actual, seccion_db.grado.nivel)
-  if _tiene_dependencias(session, seccion_db):
+  if _tiene_estudiantes(session, seccion_db):
     raise HTTPException(
       status_code=status.HTTP_409_CONFLICT,
-      detail="Traslada los alumnos y revisa horarios antes de dar de baja la sección",
+      detail="Traslada los alumnos antes de dar de baja la sección",
     )
+
+  horarios = _horarios_activos_seccion(session, seccion_db)
+  for horario in horarios:
+    marcar_eliminado(session, horario)
 
   marcar_eliminado(session, seccion_db)
   session.flush()
+
+  detalle = f"Se dio de baja la sección {seccion_db.letra} de {seccion_db.grado.nombre}."
+  if horarios:
+    detalle = (
+      f"Se dio de baja la sección {seccion_db.letra} de {seccion_db.grado.nombre} "
+      f"y se eliminaron {len(horarios)} horario(s) asociado(s)."
+    )
+
   registrar_auditoria(
     session,
     usuario_actual.id,
     ModuloAuditoria.secciones,
     "ELIMINAR",
-    f"Se dio de baja la sección {seccion_db.letra} de {seccion_db.grado.nombre}.",
+    detalle,
   )
   session.commit()

@@ -49,6 +49,7 @@ import {
   crearFormatoSecciones,
   eliminarFormatoSecciones,
 } from '../services/secciones'
+import { clasificarDependenciasSecciones } from '../services/dependencias'
 import { listarPeriodos, obtenerPeriodoActivo } from '../services/periodos'
 import { obtenerResumenGestion } from '../services/gestion'
 import {
@@ -1814,7 +1815,7 @@ const avisar = (msg) => {
 }
 
 const consecuencias = {
-  secciones: ' El servidor no permitirá darla de baja si tiene estudiantes o horarios activos.',
+  secciones: ' No se podrá dar de baja si tiene estudiantes asignados. Si solo tiene horarios, se pedirán confirmación antes de eliminarlos.',
   representantes: ' Solo se puede eliminar si no tiene estudiantes asignados.',
   asignaturas: ' El servidor no permitirá darla de baja si tiene horarios o docentes vinculados.',
   docentes: '',
@@ -1843,15 +1844,63 @@ const bajasSecciones = async (secciones, mensaje) => {
   }
 }
 
-const reiniciarSecciones = (secciones) => {
+const detalleDependenciasSecciones = (items, campo, etiqueta) =>
+  items
+    .map(({ seccion, [campo]: total }) => `${seccion.letra}: ${total} ${etiqueta}`)
+    .join('; ')
+
+const solicitarBajaSecciones = async ({ secciones, titulo, textoBase, boton, mensajeOk }) => {
   if (!puedeGestionar.value) return
-  const letras = secciones.map((s) => s.letra).sort().join(' y ')
-  pedirConfirmacion(
-    'Dar de baja secciones',
-    `¿Dar de baja ${letras}? Quedarán sin secciones y podrás crear el formato correcto (U sola, o A y B juntas).`,
-    'Dar de baja',
-    () => bajasSecciones(secciones, 'Secciones dadas de baja.'),
-  )
+  const objetivo = secciones ?? []
+  if (!objetivo.length) return
+
+  try {
+    const { bloqueadasPorEstudiantes, conHorarios } =
+      await clasificarDependenciasSecciones(objetivo)
+
+    if (bloqueadasPorEstudiantes.length) {
+      const detalle = detalleDependenciasSecciones(
+        bloqueadasPorEstudiantes,
+        'estudiantes',
+        'estudiante(s)',
+      )
+      const msg = `No se puede dar de baja la sección (${detalle}). Traslada a los estudiantes antes de eliminarla.`
+      seccionesApi.error = msg
+      avisar(msg)
+      return
+    }
+
+    const letras = objetivo.map((s) => s.letra).sort().join(' y ')
+    let texto = textoBase(letras)
+    let tituloConfirmacion = titulo
+    let botonConfirmacion = boton
+
+    if (conHorarios.length) {
+      const detalle = detalleDependenciasSecciones(conHorarios, 'horarios', 'bloque(s) de horario')
+      texto = `${textoBase(letras)} Tiene horarios asignados (${detalle}). Si continúas, también se eliminarán esos horarios. Esta acción no se puede deshacer.`
+      tituloConfirmacion = 'Eliminar sección con horario asignado'
+      botonConfirmacion = 'Eliminar de todos modos'
+    }
+
+    pedirConfirmacion(tituloConfirmacion, texto, botonConfirmacion, () =>
+      bajasSecciones(objetivo, mensajeOk),
+    )
+  } catch (error) {
+    const msg = error?.message || 'No se pudo comprobar las dependencias de la sección.'
+    seccionesApi.error = msg
+    avisar(msg)
+  }
+}
+
+const reiniciarSecciones = (secciones) => {
+  solicitarBajaSecciones({
+    secciones,
+    titulo: 'Dar de baja secciones',
+    textoBase: (letras) =>
+      `¿Dar de baja ${letras}? Quedarán sin secciones y podrás crear el formato correcto (U sola, o A y B juntas).`,
+    boton: 'Dar de baja',
+    mensajeOk: 'Secciones dadas de baja.',
+  })
 }
 
 const eliminar = (item) => {
@@ -1860,13 +1909,14 @@ const eliminar = (item) => {
 
   if (t === 'secciones') {
     const objetivo = seccionesABorrar(item)
-    const letras = objetivo.map((s) => s.letra).sort().join(' y ')
-    pedirConfirmacion(
-      'Eliminar sección',
-      `¿Dar de baja ${objetivo.length > 1 ? 'las secciones' : 'la sección'} ${letras} de ${item.gradoNombre || 'ese grado'}? Esta acción no se puede deshacer.${objetivo.length > 1 ? ' Se darán de baja A y B juntas.' : ''} Antes se comprobará si tienen estudiantes u horarios.`,
-      'Eliminar',
-      () => bajasSecciones(objetivo, 'Registro eliminado.'),
-    )
+    solicitarBajaSecciones({
+      secciones: objetivo,
+      titulo: 'Eliminar sección',
+      textoBase: (letras) =>
+        `¿Dar de baja ${objetivo.length > 1 ? 'las secciones' : 'la sección'} ${letras} de ${item.gradoNombre || 'ese grado'}? Esta acción no se puede deshacer.${objetivo.length > 1 ? ' Se darán de baja A y B juntas.' : ''}`,
+      boton: 'Eliminar',
+      mensajeOk: 'Registro eliminado.',
+    })
     return
   }
 

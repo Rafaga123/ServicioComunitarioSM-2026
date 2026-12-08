@@ -11,7 +11,7 @@
 // y B juntas. El backend evita duplicados de grado+letra+período, pero no
 // conoce esa regla: se aplica aquí, en el frontend, al crear y al dar de baja.
 import { apiFetch } from './api'
-import { seccionesConDependencias } from './dependencias'
+import { clasificarDependenciasSecciones } from './dependencias'
 
 const RECURSO = '/secciones/'
 
@@ -215,23 +215,18 @@ export async function crearFormatoSecciones({
   }
 }
 
-/** Da de baja U, o A y B juntas, con preflight de estudiantes y horarios. */
+/** Da de baja U, o A y B juntas. Bloquea solo si hay estudiantes asignados. */
 export async function eliminarFormatoSecciones(secciones) {
   const lista = secciones ?? []
   if (!lista.length) return
 
-  const bloqueadas = await seccionesConDependencias(lista)
-  if (bloqueadas.length) {
-    const detalle = bloqueadas
-      .map(({ seccion, estudiantes, horarios }) => {
-        const motivos = []
-        if (estudiantes) motivos.push(`${estudiantes} estudiante(s)`)
-        if (horarios) motivos.push(`${horarios} horario(s)`)
-        return `${seccion.letra}: ${motivos.join(' y ')}`
-      })
+  const { bloqueadasPorEstudiantes } = await clasificarDependenciasSecciones(lista)
+  if (bloqueadasPorEstudiantes.length) {
+    const detalle = bloqueadasPorEstudiantes
+      .map(({ seccion, estudiantes }) => `${seccion.letra}: ${estudiantes} estudiante(s)`)
       .join('; ')
     throw new Error(
-      `No se pueden dar de baja esas secciones (${detalle}). Traslada a los estudiantes y revisa los horarios.`,
+      `No se pueden dar de baja esas secciones (${detalle}). Traslada a los estudiantes antes de darlas de baja.`,
     )
   }
 
