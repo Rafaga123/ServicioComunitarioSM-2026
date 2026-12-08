@@ -5,17 +5,13 @@ import { LETRAS_POR_FORMATO, etiquetaFormato, formatoSecciones } from '@/service
 import { th, td, btnMini, tag, nada, sinRes } from './estilos'
 
 const props = defineProps({
-  // Secciones visibles (pueden estar filtradas por búsqueda).
   filas: { type: Array, required: true },
-  // Catálogo completo del período: de aquí se deduce el formato para que una
-  // búsqueda no haga creer que falta una de las dos secciones.
   catalogo: { type: Array, default: () => [] },
   grados: { type: Array, default: () => [] },
   periodo: { type: [String, Number], default: '' },
   buscando: { type: Boolean, default: false },
   cargando: { type: Boolean, default: false },
   filtrando: { type: Boolean, default: false },
-  // Solo el administrador puede crear, editar y eliminar secciones.
   puedeGestionar: { type: Boolean, default: false },
 })
 
@@ -45,8 +41,6 @@ const grupos = computed(() => {
     porGradoId.set(grado.id, { nivel, entrada })
   }
 
-  // Secciones cuyo grado no esté en el catálogo (poco habitual) también se
-  // muestran para no perder información.
   for (const seccion of props.filas) {
     let destino = porGradoId.get(seccion.idGrado)
     if (!destino) {
@@ -94,110 +88,144 @@ const crear = (grado, formato) =>
   <p v-else-if="buscando" :class="sinRes">No se pudo cargar la lista completa para filtrar.</p>
   <p v-else-if="filtrando && !filas.length" :class="sinRes">Ninguna sección coincide con el filtro.</p>
 
-  <div v-else class="flex flex-col gap-6">
-    <section v-for="grupo in grupos" :key="grupo.nivel" class="overflow-hidden rounded-xl border border-[#e3e8ee]">
-      <header class="flex items-center gap-2 bg-[#eef2f6] px-3 py-2.5">
-        <h3 class="text-sm font-bold text-[#233E47]">Nivel {{ etiquetaNivel(grupo.nivel) || grupo.nivel }}</h3>
-        <span :class="tag">{{ grupo.grados.length }} {{ grupo.grados.length === 1 ? 'grado' : 'grados' }}</span>
+  <!-- Dos columnas paralelas (Escuela | Liceo) cuando ambos niveles están activos -->
+  <div
+    v-else
+    class="grid grid-cols-1 items-start gap-5"
+    :class="grupos.length > 1 ? 'xl:grid-cols-2' : ''"
+  >
+    <section
+      v-for="grupo in grupos"
+      :key="grupo.nivel"
+      class="overflow-hidden rounded-ctl border border-line bg-surface"
+    >
+      <header class="flex items-center justify-between gap-2 border-b border-line bg-surface-head px-4 py-2.5">
+        <h3 class="text-[13px] font-semibold tracking-[0.02em] text-ink">
+          Nivel {{ etiquetaNivel(grupo.nivel) || grupo.nivel }}
+        </h3>
+        <span :class="tag" class="font-data tabular-nums">
+          {{ grupo.grados.length }} {{ grupo.grados.length === 1 ? 'grado' : 'grados' }}
+        </span>
       </header>
 
       <div class="overflow-x-auto">
         <table class="w-full border-collapse">
           <thead>
             <tr>
-              <th :class="[th, 'w-48']">Grado / año</th>
-              <th :class="th">Sección</th>
+              <th :class="[th, 'w-44 bg-surface']">Grado / año</th>
+              <th :class="[th, 'bg-surface']">Secciones y acciones</th>
             </tr>
           </thead>
-          <tbody>
-            <tr v-for="grado in grupo.grados" :key="grado.idGrado ?? grado.gradoNombre">
-              <td :class="[td, 'font-semibold text-[#233E47]']">
-                {{ grado.gradoNombre }}
-                <span v-if="grado.formato !== 'sin-crear'" class="mt-1 block text-xs font-normal text-[#5b6a72]">
+          <tbody class="[&>tr:last-child>td]:border-b-0">
+            <tr
+              v-for="grado in grupo.grados"
+              :key="grado.idGrado ?? grado.gradoNombre"
+              class="transition-colors hover:bg-surface-inset/60"
+            >
+              <td :class="[td, 'align-top font-semibold text-ink']">
+                <span class="block leading-5">{{ grado.gradoNombre }}</span>
+                <span
+                  v-if="grado.formato !== 'sin-crear'"
+                  class="mt-0.5 block text-[12px] font-normal text-ink-muted"
+                >
                   {{ etiquetaFormato(grado.formato) }}
                 </span>
               </td>
 
               <td :class="[td, 'align-top']">
-                <!-- Sin secciones: dos únicas formas válidas de empezar -->
-                <div v-if="grado.formato === 'sin-crear'" class="grid gap-2 sm:grid-cols-2">
-                  <button
-                    v-if="puedeGestionar"
-                    type="button"
-                    class="grid min-h-[96px] place-items-center rounded-xl border border-dashed border-[#91a5c9] bg-[#f6f9fe] px-3 text-center text-sm font-semibold text-[#4a5a63] transition hover:border-[#233E47] hover:bg-[#eef3fb] hover:text-[#233E47]"
-                    @click="crear(grado, 'unica')"
-                  >
-                    + Crear sección única (U)
-                  </button>
-                  <button
-                    v-if="puedeGestionar"
-                    type="button"
-                    class="grid min-h-[96px] place-items-center rounded-xl border border-dashed border-[#91a5c9] bg-[#f6f9fe] px-3 text-center text-sm font-semibold text-[#4a5a63] transition hover:border-[#233E47] hover:bg-[#eef3fb] hover:text-[#233E47]"
-                    @click="crear(grado, 'dividida')"
-                  >
-                    + Crear secciones A y B
-                  </button>
-                  <p v-if="!puedeGestionar" :class="nada">Sin secciones registradas.</p>
+                <!-- Sin secciones: botones compactos en fila sin tarjetas gigantes -->
+                <div v-if="grado.formato === 'sin-crear'" class="flex flex-wrap items-center gap-2">
+                  <template v-if="puedeGestionar">
+                    <button
+                      type="button"
+                      class="inline-flex h-9 items-center rounded-ctl border border-dashed border-line-field bg-surface-inset px-3 text-[13px] font-medium text-ink-soft transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-focus"
+                      @click="crear(grado, 'unica')"
+                    >
+                      + Única (U)
+                    </button>
+                    <button
+                      type="button"
+                      class="inline-flex h-9 items-center rounded-ctl border border-dashed border-line-field bg-surface-inset px-3 text-[13px] font-medium text-ink-soft transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-focus"
+                      @click="crear(grado, 'dividida')"
+                    >
+                      + Dividida (A y B)
+                    </button>
+                  </template>
+                  <p v-else :class="nada">Sin secciones registradas.</p>
                 </div>
 
-                <!-- Datos previos o baja parcial: se avisa y se ofrece limpiar -->
-                <template v-else-if="grado.formato === 'inconsistente'">
-                  <div class="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-[#fdebc0] px-3 py-2 text-sm text-[#6b4200]">
-                    <span><b>Secciones inconsistentes:</b> {{ Object.keys(grado.porLetra).sort().join(', ') }}. Debe haber solo U, o A y B juntas.</span>
-                    <button v-if="puedeGestionar" type="button" :class="[btnMini, '!text-[#8a1c14]']" @click="emit('reiniciar', existentes(grado))">
+                <!-- Estado inconsistente -->
+                <div v-else-if="grado.formato === 'inconsistente'" class="space-y-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2 rounded-r-tag border-l-[3px] border-warn bg-warn-soft px-3 py-2 text-[12px] text-warn">
+                    <span>
+                      <b>Inconsistente:</b> {{ Object.keys(grado.porLetra).sort().join(', ') }}. Debe ser U, o A y B juntas.
+                    </span>
+                    <button
+                      v-if="puedeGestionar"
+                      type="button"
+                      :class="[btnMini, '!text-error hover:!bg-error-soft']"
+                      @click="emit('reiniciar', existentes(grado))"
+                    >
                       Dar de baja y recrear
                     </button>
                   </div>
-                  <div class="grid gap-2 sm:grid-cols-2">
-                    <div
-                      v-for="letra in letrasDe(grado)"
-                      :key="letra"
-                      class="flex min-h-[96px] flex-col justify-between gap-2 rounded-xl border border-[#d5dbe6] bg-white p-3"
-                    >
-                      <p class="font-bold text-[#233E47]">Sección {{ letra }}</p>
-                      <p v-if="seccionDe(grado, letra)" :class="nada">Período {{ seccionDe(grado, letra).periodoLectivo }}</p>
-                      <p v-else :class="nada">Falta esta sección</p>
-                    </div>
-                  </div>
-                </template>
+                </div>
 
-                <!-- Formato válido: una tarjeta para U, dos para A y B -->
-                <div v-else class="grid gap-2" :class="grado.formato === 'dividida' ? 'sm:grid-cols-2' : ''">
+                <!-- Formato válido: filas planas separadas por filete sin tarjetas anidadas -->
+                <div v-else class="divide-y divide-line-soft">
                   <div
                     v-for="letra in letrasDe(grado)"
                     :key="letra"
-                    class="flex min-h-[104px] flex-col justify-between gap-3 rounded-xl border border-[#d5dbe6] bg-white p-3"
+                    class="flex flex-wrap items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
                   >
-                    <div class="space-y-1 text-sm">
-                      <p class="font-bold text-[#233E47]">Sección {{ letra }}</p>
-                      <p>Período {{ seccionDe(grado, letra)?.periodoLectivo ?? props.periodo }}</p>
-                      <p v-if="seccionDe(grado, letra)?.docenteTitular" :class="nada">
-                        Titular: {{ seccionDe(grado, letra).docenteTitular }}
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2">
+                        <span class="inline-flex h-6 min-w-6 items-center justify-center rounded-tag bg-shell px-1.5 font-data text-[12px] font-semibold text-surface">
+                          {{ letra }}
+                        </span>
+                        <span class="text-[14px] font-medium text-ink">
+                          Sección {{ letra }}
+                        </span>
+                      </div>
+                      <p class="mt-0.5 pl-8 text-[12px] text-ink-muted">
+                        <template v-if="seccionDe(grado, letra)?.docenteTitular">
+                          Titular: <span class="text-ink-soft">{{ seccionDe(grado, letra).docenteTitular }}</span>
+                        </template>
+                        <template v-else-if="grupo.nivel === 'ESCUELA'">
+                          Sin titular · Horario corrido
+                        </template>
+                        <template v-else>
+                          Horario por bloques
+                        </template>
                       </p>
-                      <p v-else-if="grupo.nivel === 'ESCUELA'" :class="nada">Sin titular</p>
-                      <p v-else :class="nada">Horario por bloques</p>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-1">
-                      <!-- La letra puede no estar en `filas` (búsqueda activa o
-                           página parcial) aunque el formato del catálogo la
-                           espere; sin sección no hay acciones válidas. -->
-                      <button v-if="puedeGestionar && seccionDe(grado, letra)" type="button" :class="btnMini" @click="emit('editar', seccionDe(grado, letra))">
-                        Editar
-                      </button>
-                      <button v-if="puedeGestionar && seccionDe(grado, letra)" type="button" :class="[btnMini, '!text-[#8a1c14]']" @click="emit('eliminar', seccionDe(grado, letra))">
-                        Eliminar
-                      </button>
+                    <div class="flex shrink-0 flex-wrap items-center gap-1">
                       <button
                         v-if="grupo.nivel === 'LICEO' && seccionDe(grado, letra)"
                         type="button"
-                        :class="[btnMini, '!text-[#1c5d86]']"
+                        :class="btnMini"
                         @click="emit('ver-horario', seccionDe(grado, letra))"
                       >
-                        Ver horario →
+                        Horario →
                       </button>
-                      <span v-else-if="grupo.nivel === 'ESCUELA' && seccionDe(grado, letra)" :class="nada">Horario corrido</span>
-                      <span v-else-if="!seccionDe(grado, letra)" :class="nada">Falta esta sección</span>
+                      <button
+                        v-if="puedeGestionar && seccionDe(grado, letra)"
+                        type="button"
+                        :class="[btnMini, '!text-ink-soft hover:!bg-surface-inset hover:!text-ink']"
+                        @click="emit('editar', seccionDe(grado, letra))"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        v-if="puedeGestionar && seccionDe(grado, letra)"
+                        type="button"
+                        :class="[btnMini, '!text-error hover:!bg-error-soft']"
+                        @click="emit('eliminar', seccionDe(grado, letra))"
+                      >
+                        Eliminar
+                      </button>
+                      <span v-if="!seccionDe(grado, letra)" :class="nada">Falta sección</span>
                     </div>
                   </div>
                 </div>

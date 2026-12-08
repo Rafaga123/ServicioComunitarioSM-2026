@@ -1,34 +1,35 @@
 // Clases Tailwind compartidas por la página y las pestañas de gestión académica.
 
-export const card = 'rounded-2xl border border-[#d5dbe6] bg-white shadow-sm'
+export const card = 'rounded-ctl border border-line bg-surface'
 
 export const inp =
-  'h-11 w-full rounded-xl border border-[#b8c2d3] bg-white px-3 text-[15px] text-[#1b2a2f] placeholder:text-[#5b6a72] transition focus:border-[#233E47] focus:outline-none focus:ring-4 focus:ring-[#b4d0f8]/70'
+  'h-10 w-full rounded-ctl border border-line-field bg-surface px-3 text-[15px] text-ink placeholder:text-ink-muted transition-colors focus:border-accent-focus focus:outline-none focus:ring-2 focus:ring-accent-focus disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-inset disabled:text-ink-muted'
 
-export const lbl = 'text-sm font-semibold text-[#233E47]'
+export const lbl = 'block text-[12px] font-semibold tracking-[0.04em] text-ink-soft'
 
 export const btnP =
-  'inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#233E47] px-5 text-[15px] font-bold text-white transition hover:bg-[#1a2f36] focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#91a5c9]'
+  'inline-flex h-10 items-center justify-center gap-2 rounded-ctl bg-accent px-4 text-[15px] font-medium text-surface transition-colors hover:bg-accent-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-focus disabled:cursor-not-allowed disabled:opacity-50'
 
 export const btnS =
-  'inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-[#233E47] bg-white px-5 text-[15px] font-bold text-[#233E47] transition hover:bg-[#eef3fb] focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#91a5c9]'
+  'inline-flex h-10 items-center justify-center gap-2 rounded-ctl border border-line-field bg-surface px-4 text-[15px] font-medium text-ink transition-colors hover:bg-surface-inset focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-focus disabled:cursor-not-allowed disabled:opacity-50'
 
 export const btnMini =
-  'rounded-lg px-2.5 py-1.5 text-sm font-semibold text-[#233E47] hover:bg-[#eef3fb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#233E47]'
+  'inline-flex h-8 items-center rounded-tag px-2 text-[13px] font-medium text-accent transition-colors hover:bg-accent-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-focus'
 
 export const th =
-  'whitespace-nowrap bg-[#eef2f6] px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-[#4a5a63]'
+  'whitespace-nowrap border-b border-line bg-surface-head px-3 py-2.5 text-left text-[12px] font-semibold tracking-[0.04em] text-ink-soft'
 
-export const td = 'border-t border-[#e3e8ee] px-3 py-3 text-sm align-middle'
+export const td = 'border-b border-line-soft px-3 py-3 text-[14px] align-middle text-ink'
 
 export const tag =
-  'inline-block rounded-full bg-[#b4d0f8] px-2.5 py-0.5 text-xs font-semibold text-[#233E47]'
+  'inline-flex items-center rounded-tag border border-line bg-surface-inset px-2 py-0.5 text-[12px] font-medium text-ink-soft'
 
-export const nada = 'text-sm italic text-[#5b6a72]'
+export const nada = 'text-[13px] text-ink-muted'
 
-export const aviso2 = 'mt-2 rounded-lg bg-[#fdebc0] px-3 py-2 text-sm text-[#6b4200]'
+export const aviso2 =
+  'mt-2 rounded-r-tag border-l-[3px] border-warn bg-warn-soft px-3.5 py-2.5 text-[13px] leading-5 text-warn'
 
 export const btnPag =
-  'inline-flex h-10 min-w-10 items-center justify-center rounded-lg border border-[#b8c2d3] bg-white px-3 text-sm font-semibold text-[#233E47] transition hover:bg-[#eef3fb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#233E47] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white'
+  'inline-flex h-10 min-w-10 items-center justify-center rounded-tag border border-line-field bg-surface px-2.5 font-data text-[12px] tabular-nums text-ink transition-colors hover:bg-surface-inset focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-focus disabled:cursor-not-allowed disabled:opacity-40'
 
-export const sinRes = 'rounded-xl bg-[#f3f6f1] px-4 py-10 text-center text-sm text-[#4a5a63]'
+export const sinRes = 'px-4 py-12 text-center text-[14px] text-ink-muted'
