@@ -1,0 +1,18 @@
+<service>
+  <id>servicio-comunitario-sm</id>
+  <name>Servicio Comunitario SM</name>
+  <description>API y frontend del sistema de gestión académica y disciplinaria.</description>
+  <executable>{{PYTHON_EXE}}</executable>
+  <arguments>-m servicio</arguments>
+  <workingdirectory>{{APP_DIR}}</workingdirectory>
+  <logpath>{{LOG_DIR}}</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+  <env name="SERVICIO_ENV_FILE" value="{{ENV_FILE}}" />
+  <!-- WinSW redirige stdout con la codepage del sistema (cp1252 en Windows);
+       sin esto, los prints con emoji de main.py rompen el arranque. -->
+  <env name="PYTHONIOENCODING" value="utf-8" />
+  <onfailure action="restart" delay="10 sec" />
+</service>

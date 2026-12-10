@@ -31,6 +31,12 @@ htmlcov/
 *.db
 *.sqlite3
 
+# Generado por installer/build_release.ps1 (no versionar)
+backend/app/static/
+backend/installer/payload/
+backend/installer/_downloads/
+backend/installer/output/
+
 # ==========================================
 # FRONTEND (Node.js / Vue / Vite)
 # ==========================================
@@ -38,12 +44,18 @@ node_modules/
 dist/
 dist-ssr/
 *.local
+.eslintcache
 
 # Logs de paquetes
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+
+# ==========================================
+# DATOS SENSIBLES DE NÓMINAS (solo local, nunca versionar)
+# ==========================================
+backend/scripts/nominas/
 
 # ==========================================
 # EDITORES Y SISTEMA OPERATIVO
@@ -55,3 +67,11 @@ pnpm-debug.log*
 Thumbs.db
 *.swp
 *.swo
+
+# ==========================================
+# SKILLS DE DISEÑO INSTALADAS LOCALMENTE (Mikyx)
+# ==========================================
+.opencode/
+.impeccable
+DESIGN.md
+PRODUCT.md

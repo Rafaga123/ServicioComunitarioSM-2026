@@ -1,0 +1,4 @@
+# Dependencias solo para pruebas. Instalar además de requirements.txt:
+#   .venv/bin/python -m pip install -r requirements-dev.txt
+pytest==9.2.0
+ruff==0.17.6
