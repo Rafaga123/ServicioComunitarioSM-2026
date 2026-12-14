@@ -60,7 +60,7 @@ namespace ServicioComunitario.Actualizador
       LeerArgumentos(args);
 
       Text = "Actualizador - Servicio Comunitario SM";
-      ClientSize = new Size(640, 472);
+      ClientSize = new Size(640, 430);
       FormBorderStyle = FormBorderStyle.FixedSingle;
       MaximizeBox = false;
       StartPosition = FormStartPosition.CenterScreen;
@@ -139,7 +139,7 @@ namespace ServicioComunitario.Actualizador
       _txtRegistro = new TextBox
       {
         Location = new Point(22, 146),
-        Size = new Size(596, 250),
+        Size = new Size(596, 210),
         Multiline = true,
         ReadOnly = true,
         ScrollBars = ScrollBars.Vertical,
@@ -153,7 +153,7 @@ namespace ServicioComunitario.Actualizador
       _btnActualizar = new Button
       {
         Text = "Comprobando...",
-        Location = new Point(22, 408),
+        Location = new Point(22, 368),
         Size = new Size(200, 42),
         Font = new Font("Segoe UI", 10F, FontStyle.Bold),
         BackColor = Color.FromArgb(30, 110, 60),
@@ -168,7 +168,7 @@ namespace ServicioComunitario.Actualizador
       _btnRegistro = new Button
       {
         Text = "Ver registro",
-        Location = new Point(236, 408),
+        Location = new Point(236, 368),
         Size = new Size(130, 42),
         Font = new Font("Segoe UI", 9F)
       };
@@ -178,7 +178,7 @@ namespace ServicioComunitario.Actualizador
       _btnCerrar = new Button
       {
         Text = "Cerrar",
-        Location = new Point(518, 408),
+        Location = new Point(518, 368),
         Size = new Size(100, 42),
         Font = new Font("Segoe UI", 9F)
       };
