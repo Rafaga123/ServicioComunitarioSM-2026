@@ -60,7 +60,7 @@ namespace ServicioComunitario.Actualizador
       LeerArgumentos(args);
 
       Text = "Actualizador - Servicio Comunitario SM";
-      ClientSize = new Size(640, 430);
+      ClientSize = new Size(560, 320);
       FormBorderStyle = FormBorderStyle.FixedSingle;
       MaximizeBox = false;
       StartPosition = FormStartPosition.CenterScreen;
@@ -73,8 +73,9 @@ namespace ServicioComunitario.Actualizador
       var cabecera = new Panel
       {
         Location = new Point(0, 0),
-        Size = new Size(640, 64),
-        BackColor = Color.FromArgb(30, 58, 95)
+        Size = new Size(560, 64),
+        BackColor = Color.FromArgb(30, 58, 95),
+        Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
       };
       Controls.Add(cabecera);
 
@@ -129,7 +130,7 @@ namespace ServicioComunitario.Actualizador
       _progreso = new ProgressBar
       {
         Location = new Point(22, 128),
-        Size = new Size(596, 10),
+        Size = new Size(516, 8),
         Style = ProgressBarStyle.Marquee,
         MarqueeAnimationSpeed = 30,
         Visible = false
@@ -138,8 +139,8 @@ namespace ServicioComunitario.Actualizador
 
       _txtRegistro = new TextBox
       {
-        Location = new Point(22, 146),
-        Size = new Size(596, 210),
+        Location = new Point(22, 142),
+        Size = new Size(516, 112),
         Multiline = true,
         ReadOnly = true,
         ScrollBars = ScrollBars.Vertical,
@@ -153,8 +154,8 @@ namespace ServicioComunitario.Actualizador
       _btnActualizar = new Button
       {
         Text = "Comprobando...",
-        Location = new Point(22, 368),
-        Size = new Size(200, 42),
+        Location = new Point(22, 264),
+        Size = new Size(190, 38),
         Font = new Font("Segoe UI", 10F, FontStyle.Bold),
         BackColor = Color.FromArgb(30, 110, 60),
         ForeColor = Color.White,
@@ -168,8 +169,8 @@ namespace ServicioComunitario.Actualizador
       _btnRegistro = new Button
       {
         Text = "Ver registro",
-        Location = new Point(236, 368),
-        Size = new Size(130, 42),
+        Location = new Point(224, 264),
+        Size = new Size(120, 38),
         Font = new Font("Segoe UI", 9F)
       };
       _btnRegistro.Click += BtnRegistroClick;
@@ -178,8 +179,8 @@ namespace ServicioComunitario.Actualizador
       _btnCerrar = new Button
       {
         Text = "Cerrar",
-        Location = new Point(518, 368),
-        Size = new Size(100, 42),
+        Location = new Point(438, 264),
+        Size = new Size(100, 38),
         Font = new Font("Segoe UI", 9F)
       };
       _btnCerrar.Click += (emisor, evento) => Close();
@@ -320,15 +321,17 @@ namespace ServicioComunitario.Actualizador
       }
       else
       {
-        Escribir("");
         if (sinInstalacion)
         {
+          _txtRegistro.Clear();
           Escribir("Este equipo no tiene instalado Servicio Comunitario SM.");
+          Escribir("");
           Escribir("El actualizador debe ejecutarse en la PC de la institución,");
           Escribir("donde el sistema ya está funcionando.");
         }
         else
         {
+          Escribir("");
           Escribir("No se puede actualizar hasta corregir los errores.");
         }
         CambiarEstado(Estado.Error);
@@ -516,18 +519,34 @@ namespace ServicioComunitario.Actualizador
     }
 
     /// <summary>
-    /// Ajusta la ventana al texto realmente visible: ancho fijo y cómodo, alto
-    /// según las líneas (con ajuste de línea) y topes para no tapar la pantalla.
+    /// Ajusta la ventana al texto realmente visible, con topes para no tapar la
+    /// pantalla. El ancho y el alto se calculan según el contenido del registro.
     /// </summary>
     private void AjustarAlContenido()
     {
-      const int anchoVentana = 600;
-      const int anchoTexto = anchoVentana - 63; // márgenes, borde y barra
+      var lineas = _txtRegistro.Lines;
+      if (lineas == null || lineas.Length == 0) lineas = new[] { " " };
+
+      // Primero estimamos el ancho según la línea más larga (sin ajustar).
+      var anchoMaxLinea = 0;
+      foreach (var linea in lineas)
+      {
+        var texto = string.IsNullOrEmpty(linea) ? " " : linea;
+        var medida = TextRenderer.MeasureText(texto, _txtRegistro.Font,
+          new Size(int.MaxValue, int.MaxValue),
+          TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+        if (medida.Width > anchoMaxLinea) anchoMaxLinea = medida.Width;
+      }
+
+      // Ancho de ventana = texto + márgenes/borde/barra + padding lateral.
+      // Mínimo para que quepan los botones (22+190+12+120+gap+100+22 = 466).
+      var anchoVentana = Math.Max(500, Math.Min(680, anchoMaxLinea + 70));
+      var anchoTexto = anchoVentana - 66; // 22 izq + 22 der + borde/barra
 
       var altoTexto = 0;
-      foreach (var linea in _txtRegistro.Lines)
+      foreach (var linea in lineas)
       {
-        var texto = linea.Length == 0 ? " " : linea;
+        var texto = string.IsNullOrEmpty(linea) ? " " : linea;
         var medida = TextRenderer.MeasureText(texto, _txtRegistro.Font,
           new Size(anchoTexto, int.MaxValue),
           TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix |
@@ -535,8 +554,14 @@ namespace ServicioComunitario.Actualizador
         altoTexto += medida.Height;
       }
 
-      var altoRegistro = Math.Max(80, Math.Min(300, altoTexto + 8));
-      var alto = 220 + altoRegistro; // encabezado, versiones, estado y botones
+      // Límites: al menos 3 líneas, como máximo 14 líneas visibles.
+      var altoLinea = _txtRegistro.Font.Height + 2;
+      var minimoRegistro = altoLinea * 3 + 8;
+      var maximoRegistro = altoLinea * 14 + 8;
+      var altoRegistro = Math.Max(minimoRegistro, Math.Min(maximoRegistro, altoTexto + 10));
+
+      // 142 (inicio registro) + alto registro + 10 (gap) + 38 (botón) + 18 (margen inferior)
+      var alto = 142 + altoRegistro + 66;
 
       ClientSize = new Size(anchoVentana, alto);
     }
