@@ -60,7 +60,7 @@ namespace ServicioComunitario.Actualizador
       LeerArgumentos(args);
 
       Text = "Actualizador - Servicio Comunitario SM";
-      ClientSize = new Size(560, 320);
+      ClientSize = new Size(560, 380);
       FormBorderStyle = FormBorderStyle.FixedSingle;
       MaximizeBox = false;
       StartPosition = FormStartPosition.CenterScreen;
@@ -140,7 +140,7 @@ namespace ServicioComunitario.Actualizador
       _txtRegistro = new TextBox
       {
         Location = new Point(22, 142),
-        Size = new Size(516, 112),
+        Size = new Size(516, 172),
         Multiline = true,
         ReadOnly = true,
         ScrollBars = ScrollBars.Vertical,
@@ -154,7 +154,7 @@ namespace ServicioComunitario.Actualizador
       _btnActualizar = new Button
       {
         Text = "Comprobando...",
-        Location = new Point(22, 264),
+        Location = new Point(22, 324),
         Size = new Size(190, 38),
         Font = new Font("Segoe UI", 10F, FontStyle.Bold),
         BackColor = Color.FromArgb(30, 110, 60),
@@ -169,7 +169,7 @@ namespace ServicioComunitario.Actualizador
       _btnRegistro = new Button
       {
         Text = "Ver registro",
-        Location = new Point(224, 264),
+        Location = new Point(224, 324),
         Size = new Size(120, 38),
         Font = new Font("Segoe UI", 9F)
       };
@@ -179,7 +179,7 @@ namespace ServicioComunitario.Actualizador
       _btnCerrar = new Button
       {
         Text = "Cerrar",
-        Location = new Point(438, 264),
+        Location = new Point(438, 324),
         Size = new Size(100, 38),
         Font = new Font("Segoe UI", 9F)
       };
@@ -554,11 +554,11 @@ namespace ServicioComunitario.Actualizador
         altoTexto += medida.Height;
       }
 
-      // Límites: al menos 3 líneas, como máximo 14 líneas visibles.
+      // Límites: al menos 6 líneas, como máximo 16 líneas visibles.
       var altoLinea = _txtRegistro.Font.Height + 2;
-      var minimoRegistro = altoLinea * 3 + 8;
-      var maximoRegistro = altoLinea * 14 + 8;
-      var altoRegistro = Math.Max(minimoRegistro, Math.Min(maximoRegistro, altoTexto + 10));
+      var minimoRegistro = altoLinea * 6 + 8;
+      var maximoRegistro = altoLinea * 16 + 8;
+      var altoRegistro = Math.Max(minimoRegistro, Math.Min(maximoRegistro, altoTexto + 16));
 
       // 142 (inicio registro) + alto registro + 10 (gap) + 38 (botón) + 18 (margen inferior)
       var alto = 142 + altoRegistro + 66;
