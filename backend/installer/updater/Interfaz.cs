@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Windows.Forms;
 
@@ -28,6 +29,298 @@ namespace ServicioComunitario.Actualizador
     }
   }
 
+  internal enum IconoBoton { Ninguno, Recarga, Documento, Cerrar }
+
+  internal static class DibujoUi
+  {
+    public static GraphicsPath RutaRedondeada(Rectangle rect, int radio)
+    {
+      var r = Math.Max(1, Math.Min(radio, Math.Min(rect.Width, rect.Height) / 2));
+      var d = r * 2;
+      var ruta = new GraphicsPath();
+      ruta.AddArc(rect.X, rect.Y, d, d, 180, 90);
+      ruta.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+      ruta.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+      ruta.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+      ruta.CloseFigure();
+      return ruta;
+    }
+
+    public static void RellenarRedondeado(Graphics g, Rectangle rect, int radio, Color fondo)
+    {
+      if (rect.Width <= 0 || rect.Height <= 0) return;
+      using (var ruta = RutaRedondeada(rect, radio))
+      using (var brocha = new SolidBrush(fondo))
+      {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.FillPath(brocha, ruta);
+      }
+    }
+
+    public static void DibujarBordeRedondeado(Graphics g, Rectangle rect, int radio, Color borde)
+    {
+      if (rect.Width <= 1 || rect.Height <= 1) return;
+      var r = new Rectangle(rect.X, rect.Y, rect.Width - 1, rect.Height - 1);
+      using (var ruta = RutaRedondeada(r, radio))
+      using (var lapiz = new Pen(borde, 1f))
+      {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.DrawPath(lapiz, ruta);
+      }
+    }
+
+    public static void DibujarIconoRecarga(Graphics g, Rectangle rect, Color color)
+    {
+      var s = Math.Min(rect.Width, rect.Height);
+      var box = new Rectangle(rect.X + (rect.Width - s) / 2, rect.Y + (rect.Height - s) / 2, s, s);
+      var m = Math.Max(2, s / 6);
+      var arc = Rectangle.Inflate(box, -m, -m);
+      using (var lapiz = new Pen(color, 1.8f))
+      {
+        lapiz.StartCap = LineCap.Round;
+        lapiz.EndCap = LineCap.Round;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.DrawArc(lapiz, arc, -55, 250);
+        // Flecha superior derecha
+        var p1 = new Point(arc.Right - 1, arc.Y + arc.Height / 3);
+        g.DrawLines(lapiz, new[]
+        {
+          new Point(p1.X - 4, p1.Y - 1),
+          p1,
+          new Point(p1.X - 1, p1.Y + 4)
+        });
+      }
+    }
+
+    public static void DibujarIconoDocumento(Graphics g, Rectangle rect, Color color)
+    {
+      g.SmoothingMode = SmoothingMode.AntiAlias;
+      var x = rect.X + rect.Width / 4;
+      var y = rect.Y + 2;
+      var w = rect.Width / 2;
+      var h = rect.Height - 4;
+      var pliegue = Math.Max(3, w / 3);
+      var pts = new[]
+      {
+        new Point(x, y),
+        new Point(x + w - pliegue, y),
+        new Point(x + w, y + pliegue),
+        new Point(x + w, y + h),
+        new Point(x, y + h)
+      };
+      using (var lapiz = new Pen(color, 1.5f))
+      {
+        g.DrawPolygon(lapiz, pts);
+        g.DrawLine(lapiz, x + w - pliegue, y, x + w - pliegue, y + pliegue);
+        g.DrawLine(lapiz, x + w - pliegue, y + pliegue, x + w, y + pliegue);
+        var lx1 = x + 3;
+        var lx2 = x + w - 3;
+        g.DrawLine(lapiz, lx1, y + h / 2, lx2, y + h / 2);
+        g.DrawLine(lapiz, lx1, y + h / 2 + 4, lx2 - 2, y + h / 2 + 4);
+      }
+    }
+
+    public static void DibujarIconoCerrar(Graphics g, Rectangle rect, Color color)
+    {
+      g.SmoothingMode = SmoothingMode.AntiAlias;
+      var m = Math.Max(4, rect.Width / 4);
+      using (var lapiz = new Pen(color, 1.6f))
+      {
+        lapiz.StartCap = LineCap.Round;
+        lapiz.EndCap = LineCap.Round;
+        g.DrawLine(lapiz, rect.Left + m, rect.Top + m, rect.Right - m, rect.Bottom - m);
+        g.DrawLine(lapiz, rect.Right - m, rect.Top + m, rect.Left + m, rect.Bottom - m);
+      }
+    }
+  }
+
+  internal class PanelRedondeado : Panel
+  {
+    public int Radio { get; set; }
+    public Color ColorBorde { get; set; }
+    public Color ColorFondo { get; set; }
+
+    public PanelRedondeado()
+    {
+      Radio = 8;
+      ColorBorde = Color.FromArgb(208, 215, 222);
+      ColorFondo = Color.White;
+      SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+               ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+      UpdateStyles();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+      base.OnPaint(e);
+      var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+      DibujoUi.RellenarRedondeado(e.Graphics, rect, Radio, ColorFondo);
+      DibujoUi.DibujarBordeRedondeado(e.Graphics, rect, Radio, ColorBorde);
+    }
+  }
+
+  internal sealed class BannerEstado : PanelRedondeado
+  {
+    private readonly Label _icono;
+    private readonly Label _texto;
+
+    public override string Text
+    {
+      get { return _texto.Text; }
+      set { _texto.Text = value; }
+    }
+
+    public BannerEstado()
+    {
+      Radio = 8;
+      Height = 40;
+      Padding = new Padding(12, 8, 12, 8);
+
+      _icono = new Label
+      {
+        AutoSize = false,
+        Width = 24,
+        Dock = DockStyle.Left,
+        TextAlign = ContentAlignment.MiddleCenter,
+        Font = new Font("Segoe UI Symbol", 10F, FontStyle.Bold),
+        BackColor = Color.Transparent
+      };
+
+      _texto = new Label
+      {
+        Dock = DockStyle.Fill,
+        TextAlign = ContentAlignment.MiddleLeft,
+        Font = new Font("Segoe UI", 9.25F),
+        BackColor = Color.Transparent,
+        AutoEllipsis = true
+      };
+
+      // Orden importante para Dock: agregar Fill primero y Left después,
+      // luego traer el ícono al frente para que ocupe el borde izquierdo
+      // y el texto use el resto (evita que el inicio quede recortado).
+      Controls.Add(_texto);
+      Controls.Add(_icono);
+      _icono.BringToFront();
+
+      AplicarPaleta(EstadoBanner.Info, "Iniciando...");
+    }
+
+    public void AplicarPaleta(EstadoBanner estado, string mensaje)
+    {
+      Text = mensaje;
+      switch (estado)
+      {
+        case EstadoBanner.Error:
+          ColorFondo = Color.FromArgb(253, 236, 236);
+          ColorBorde = Color.FromArgb(245, 194, 194);
+          _texto.ForeColor = Color.FromArgb(155, 28, 28);
+          _icono.ForeColor = Color.FromArgb(185, 28, 28);
+          _icono.Text = "⚠";
+          break;
+        case EstadoBanner.Exito:
+          ColorFondo = Color.FromArgb(234, 247, 238);
+          ColorBorde = Color.FromArgb(183, 228, 199);
+          _texto.ForeColor = Color.FromArgb(22, 101, 52);
+          _icono.ForeColor = Color.FromArgb(22, 101, 52);
+          _icono.Text = "✔";
+          break;
+        default:
+          ColorFondo = Color.FromArgb(239, 246, 255);
+          ColorBorde = Color.FromArgb(191, 219, 254);
+          _texto.ForeColor = Color.FromArgb(30, 64, 175);
+          _icono.ForeColor = Color.FromArgb(37, 99, 235);
+          _icono.Text = "●";
+          break;
+      }
+      BackColor = Parent != null ? Parent.BackColor : SystemColors.Control;
+      Invalidate();
+    }
+
+    protected override void OnParentBackColorChanged(EventArgs e)
+    {
+      base.OnParentBackColorChanged(e);
+      BackColor = Parent != null ? Parent.BackColor : BackColor;
+      Invalidate();
+    }
+  }
+
+  internal enum EstadoBanner { Info, Exito, Error }
+
+  internal sealed class BotonRedondeado : Button
+  {
+    public int Radio { get; set; }
+    public Color ColorBorde { get; set; }
+    public Color ColorFondo { get; set; }
+    public Color ColorFondoHover { get; set; }
+    public Color ColorFondoPressed { get; set; }
+    public Color ColorTexto { get; set; }
+    public IconoBoton Icono { get; set; }
+
+    private bool _hover;
+    private bool _pressed;
+
+    public BotonRedondeado()
+    {
+      Radio = 6;
+      FlatStyle = FlatStyle.Flat;
+      FlatAppearance.BorderSize = 0;
+      FlatAppearance.BorderColor = Color.FromArgb(0, 255, 255, 255);
+      FlatAppearance.MouseOverBackColor = Color.Transparent;
+      FlatAppearance.MouseDownBackColor = Color.Transparent;
+      SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+               ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+      UpdateStyles();
+      Cursor = Cursors.Hand;
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; _pressed = false; Invalidate(); }
+    protected override void OnMouseDown(MouseEventArgs mevent) { base.OnMouseDown(mevent); _pressed = true; Invalidate(); }
+    protected override void OnMouseUp(MouseEventArgs mevent) { base.OnMouseUp(mevent); _pressed = false; Invalidate(); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+      e.Graphics.Clear(Parent != null ? Parent.BackColor : BackColor);
+      e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+      var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+      var fondo = !Enabled ? Mezclar(ColorFondo, Color.White, 0.45f)
+        : _pressed ? ColorFondoPressed
+        : _hover ? ColorFondoHover
+        : ColorFondo;
+      var borde = !Enabled ? Mezclar(ColorBorde, Color.White, 0.4f) : ColorBorde;
+      var texto = !Enabled ? Mezclar(ColorTexto, Color.White, 0.45f) : ColorTexto;
+
+      DibujoUi.RellenarRedondeado(e.Graphics, rect, Radio, fondo);
+      DibujoUi.DibujarBordeRedondeado(e.Graphics, rect, Radio, borde);
+
+      var xTexto = 16;
+      if (Icono != IconoBoton.Ninguno)
+      {
+        var iconRect = new Rectangle(14, (Height - 16) / 2, 16, 16);
+        switch (Icono)
+        {
+          case IconoBoton.Recarga: DibujoUi.DibujarIconoRecarga(e.Graphics, iconRect, texto); break;
+          case IconoBoton.Documento: DibujoUi.DibujarIconoDocumento(e.Graphics, iconRect, texto); break;
+          case IconoBoton.Cerrar: DibujoUi.DibujarIconoCerrar(e.Graphics, iconRect, texto); break;
+        }
+        xTexto = 36;
+      }
+
+      var textoRect = new Rectangle(xTexto, 0, Width - xTexto - 12, Height);
+      TextRenderer.DrawText(e.Graphics, Text, Font, textoRect, texto,
+        TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+    }
+
+    private static Color Mezclar(Color a, Color b, float t)
+    {
+      t = Math.Max(0, Math.Min(1, t));
+      return Color.FromArgb(
+        (int)(a.R + (b.R - a.R) * t),
+        (int)(a.G + (b.G - a.G) * t),
+        (int)(a.B + (b.B - a.B) * t));
+    }
+  }
+
   internal sealed class VentanaActualizador : Form
   {
     private enum Estado { Inicial, Comprobando, Listo, Error, Aplicando, Completado }
@@ -48,150 +341,265 @@ namespace ServicioComunitario.Actualizador
 
     private readonly Label _lblVersionInstalada;
     private readonly Label _lblVersionNueva;
-    private readonly Label _lblEstado;
+    private readonly BannerEstado _bannerEstado;
+    private readonly Label _lblBadgeVersion;
     private readonly ProgressBar _progreso;
+    private readonly PanelRedondeado _contenedorRegistro;
     private readonly TextBox _txtRegistro;
-    private readonly Button _btnActualizar;
-    private readonly Button _btnRegistro;
-    private readonly Button _btnCerrar;
+    private readonly BotonRedondeado _btnActualizar;
+    private readonly BotonRedondeado _btnRegistro;
+    private readonly BotonRedondeado _btnCerrar;
 
     public VentanaActualizador(string[] args)
     {
       LeerArgumentos(args);
 
       Text = "Actualizador - Servicio Comunitario SM";
-      ClientSize = new Size(560, 380);
+      AutoScaleDimensions = new SizeF(96F, 96F);
+      AutoScaleMode = AutoScaleMode.Dpi;
+      ClientSize = new Size(720, 500);
       FormBorderStyle = FormBorderStyle.FixedSingle;
       MaximizeBox = false;
+      MinimumSize = new Size(640, 440);
       StartPosition = FormStartPosition.CenterScreen;
-      AutoScaleMode = AutoScaleMode.Font;
       Font = new Font("Segoe UI", 9F);
       BackColor = Color.FromArgb(245, 247, 250);
 
       try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
+      const int margen = 22;
+      var anchoContenido = ClientSize.Width - (margen * 2);
+
+      // ── Cabecera ───────────────────────────────────────────────────────
       var cabecera = new Panel
       {
-        Location = new Point(0, 0),
-        Size = new Size(560, 64),
-        BackColor = Color.FromArgb(30, 58, 95),
-        Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+        Dock = DockStyle.Top,
+        Height = 72,
+        BackColor = Color.FromArgb(30, 58, 95)
       };
+      cabecera.Paint += (s, e) => DibujarCabecera(e.Graphics, cabecera);
       Controls.Add(cabecera);
 
       var titulo = new Label
       {
         Text = "Servicio Comunitario SM",
-        Location = new Point(20, 10),
+        Location = new Point(64, 14),
         AutoSize = true,
         Font = new Font("Segoe UI", 15F, FontStyle.Bold),
-        ForeColor = Color.White
+        ForeColor = Color.White,
+        BackColor = Color.Transparent
       };
       cabecera.Controls.Add(titulo);
 
       var subtitulo = new Label
       {
         Text = "Actualizador de la instalación",
-        Location = new Point(22, 39),
+        Location = new Point(66, 42),
         AutoSize = true,
         Font = new Font("Segoe UI", 9F),
-        ForeColor = Color.FromArgb(200, 215, 235)
+        ForeColor = Color.FromArgb(205, 220, 238),
+        BackColor = Color.Transparent
       };
       cabecera.Controls.Add(subtitulo);
+
+      var badgeVersion = new Panel
+      {
+        Size = new Size(160, 30),
+        BackColor = Color.FromArgb(30, 58, 95),
+        Anchor = AnchorStyles.Top | AnchorStyles.Right
+      };
+      badgeVersion.Location = new Point(cabecera.ClientSize.Width - badgeVersion.Width - margen, 21);
+      badgeVersion.Paint += (s, e) => DibujarBadgeVersion(e.Graphics, badgeVersion);
+      cabecera.Controls.Add(badgeVersion);
+      cabecera.Resize += (s, e) =>
+      {
+        badgeVersion.Left = cabecera.ClientSize.Width - badgeVersion.Width - margen;
+      };
+
+      var puntoBadge = new Label
+      {
+        Text = "●",
+        ForeColor = Color.FromArgb(120, 210, 255),
+        BackColor = Color.Transparent,
+        Font = new Font("Segoe UI", 7F),
+        AutoSize = true,
+        Location = new Point(10, 7)
+      };
+      badgeVersion.Controls.Add(puntoBadge);
+
+      _lblBadgeVersion = new Label
+      {
+        Text = "Versión ...",
+        ForeColor = Color.FromArgb(230, 240, 252),
+        BackColor = Color.Transparent,
+        Font = new Font("Segoe UI", 8.5F),
+        AutoSize = true,
+        Location = new Point(28, 6)
+      };
+      badgeVersion.Controls.Add(_lblBadgeVersion);
+
+      // ── Tarjeta de versiones ───────────────────────────────────────────
+      var tarjetaVersiones = new PanelRedondeado
+      {
+        Location = new Point(margen, 88),
+        Size = new Size(anchoContenido, 50),
+        ColorFondo = Color.White,
+        ColorBorde = Color.FromArgb(208, 215, 222),
+        Radio = 8,
+        Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+      };
+      Controls.Add(tarjetaVersiones);
+
+      var iconoInfo = new Label
+      {
+        Text = "",
+        Location = new Point(14, 14),
+        Size = new Size(22, 22),
+        Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+        ForeColor = Color.FromArgb(59, 130, 246),
+        BackColor = Color.Transparent
+      };
+      iconoInfo.Paint += (s, e) =>
+      {
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var pen = new Pen(Color.FromArgb(147, 197, 253), 1.5f))
+        {
+          e.Graphics.DrawEllipse(pen, 1, 1, iconoInfo.Width - 3, iconoInfo.Height - 3);
+        }
+        TextRenderer.DrawText(e.Graphics, "i", iconoInfo.Font,
+          new Rectangle(0, 0, iconoInfo.Width, iconoInfo.Height),
+          iconoInfo.ForeColor,
+          TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+      };
+      tarjetaVersiones.Controls.Add(iconoInfo);
 
       _lblVersionInstalada = new Label
       {
         Text = "Versión instalada: —",
-        Location = new Point(22, 78),
+        Location = new Point(42, 16),
         AutoSize = true,
-        Font = new Font("Segoe UI", 9.75F)
+        Font = new Font("Segoe UI", 9.5F),
+        ForeColor = Color.FromArgb(55, 65, 81),
+        BackColor = Color.Transparent
       };
-      Controls.Add(_lblVersionInstalada);
+      tarjetaVersiones.Controls.Add(_lblVersionInstalada);
 
       _lblVersionNueva = new Label
       {
         Text = "Versión nueva: —",
-        Location = new Point(320, 78),
+        Location = new Point(Math.Max(300, anchoContenido / 2), 16),
         AutoSize = true,
-        Font = new Font("Segoe UI", 9.75F)
+        Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
+        ForeColor = Color.FromArgb(30, 90, 168),
+        BackColor = Color.Transparent,
+        Anchor = AnchorStyles.Top | AnchorStyles.Left
       };
-      Controls.Add(_lblVersionNueva);
+      tarjetaVersiones.Controls.Add(_lblVersionNueva);
 
-      _lblEstado = new Label
+      // ── Banner de estado ───────────────────────────────────────────────
+      _bannerEstado = new BannerEstado
       {
-        Text = "Iniciando...",
-        Location = new Point(22, 102),
-        AutoSize = true,
-        Font = new Font("Segoe UI", 10F, FontStyle.Bold),
-        ForeColor = Color.FromArgb(40, 60, 90)
+        Location = new Point(margen, 150),
+        Size = new Size(anchoContenido, 40),
+        Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
       };
-      Controls.Add(_lblEstado);
+      Controls.Add(_bannerEstado);
 
+      // ── Progreso ───────────────────────────────────────────────────────
       _progreso = new ProgressBar
       {
-        Location = new Point(22, 128),
-        Size = new Size(516, 8),
+        Location = new Point(margen, 198),
+        Size = new Size(anchoContenido, 6),
         Style = ProgressBarStyle.Marquee,
         MarqueeAnimationSpeed = 30,
-        Visible = false
+        Visible = false,
+        Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
       };
       Controls.Add(_progreso);
 
+      // ── Consola de registro (oscura) ───────────────────────────────────
+      _contenedorRegistro = new PanelRedondeado
+      {
+        Location = new Point(margen, 212),
+        Size = new Size(anchoContenido, ClientSize.Height - 212 - 72),
+        ColorFondo = Color.FromArgb(30, 36, 43),
+        ColorBorde = Color.FromArgb(55, 65, 81),
+        Radio = 8,
+        Padding = new Padding(10),
+        Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
+      };
+      Controls.Add(_contenedorRegistro);
+
       _txtRegistro = new TextBox
       {
-        Location = new Point(22, 142),
-        Size = new Size(516, 172),
+        Dock = DockStyle.Fill,
         Multiline = true,
         ReadOnly = true,
         ScrollBars = ScrollBars.Vertical,
         WordWrap = true,
-        BackColor = Color.White,
-        BorderStyle = BorderStyle.FixedSingle,
-        Font = new Font("Consolas", 8.25F)
+        BackColor = Color.FromArgb(30, 36, 43),
+        ForeColor = Color.FromArgb(226, 232, 240),
+        BorderStyle = BorderStyle.None,
+        Font = new Font("Consolas", 9F)
       };
-      Controls.Add(_txtRegistro);
+      _contenedorRegistro.Controls.Add(_txtRegistro);
 
-      _btnActualizar = new Button
+      // ── Botones ────────────────────────────────────────────────────────
+      var yBotones = ClientSize.Height - 52;
+      _btnActualizar = new BotonRedondeado
       {
         Text = "Comprobando...",
-        Location = new Point(22, 324),
+        Location = new Point(margen, yBotones),
         Size = new Size(190, 38),
-        Font = new Font("Segoe UI", 10F, FontStyle.Bold),
-        BackColor = Color.FromArgb(30, 110, 60),
-        ForeColor = Color.White,
-        FlatStyle = FlatStyle.Flat,
-        Enabled = false
+        Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
+        ColorFondo = Color.FromArgb(27, 122, 67),
+        ColorFondoHover = Color.FromArgb(22, 101, 56),
+        ColorFondoPressed = Color.FromArgb(18, 84, 47),
+        ColorBorde = Color.FromArgb(22, 101, 56),
+        ColorTexto = Color.White,
+        Icono = IconoBoton.Recarga,
+        Enabled = false,
+        Anchor = AnchorStyles.Bottom | AnchorStyles.Left
       };
-      _btnActualizar.FlatAppearance.BorderSize = 0;
       _btnActualizar.Click += BtnActualizarClick;
       Controls.Add(_btnActualizar);
 
-      _btnRegistro = new Button
+      _btnRegistro = new BotonRedondeado
       {
         Text = "Ver registro",
-        Location = new Point(224, 324),
-        Size = new Size(120, 38),
-        Font = new Font("Segoe UI", 9F)
+        Location = new Point(margen + 202, yBotones),
+        Size = new Size(136, 38),
+        Font = new Font("Segoe UI", 9F),
+        ColorFondo = Color.FromArgb(243, 244, 246),
+        ColorFondoHover = Color.FromArgb(229, 231, 235),
+        ColorFondoPressed = Color.FromArgb(209, 213, 219),
+        ColorBorde = Color.FromArgb(209, 213, 219),
+        ColorTexto = Color.FromArgb(55, 65, 81),
+        Icono = IconoBoton.Documento,
+        Anchor = AnchorStyles.Bottom | AnchorStyles.Left
       };
       _btnRegistro.Click += BtnRegistroClick;
       Controls.Add(_btnRegistro);
 
-      _btnCerrar = new Button
+      _btnCerrar = new BotonRedondeado
       {
         Text = "Cerrar",
-        Location = new Point(438, 324),
-        Size = new Size(100, 38),
-        Font = new Font("Segoe UI", 9F)
+        Location = new Point(ClientSize.Width - margen - 110, yBotones),
+        Size = new Size(110, 38),
+        Font = new Font("Segoe UI", 9F),
+        ColorFondo = Color.White,
+        ColorFondoHover = Color.FromArgb(249, 250, 251),
+        ColorFondoPressed = Color.FromArgb(243, 244, 246),
+        ColorBorde = Color.FromArgb(209, 213, 219),
+        ColorTexto = Color.FromArgb(55, 65, 81),
+        Icono = IconoBoton.Cerrar,
+        Anchor = AnchorStyles.Bottom | AnchorStyles.Right
       };
       _btnCerrar.Click += (emisor, evento) => Close();
       Controls.Add(_btnCerrar);
 
-      _progreso.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-      _txtRegistro.Anchor = AnchorStyles.Top | AnchorStyles.Bottom |
-                            AnchorStyles.Left | AnchorStyles.Right;
-      _btnActualizar.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-      _btnRegistro.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-      _btnCerrar.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+      // Distribución responsiva: márgenes simétricos y layout vertical explícito.
+      Layout += (s, e) => AplicarLayoutCompleto();
 
       FormClosing += AlCerrarVentana;
       FormClosed += (emisor, evento) => LimpiarPayloadTemporal();
@@ -217,6 +625,99 @@ namespace ServicioComunitario.Actualizador
             if (++i < args.Length) _payloadRuta = args[i];
             break;
         }
+      }
+    }
+
+    private void AplicarLayoutHorizontal()
+    {
+      AplicarLayoutCompleto();
+    }
+
+    private void AplicarLayoutCompleto()
+    {
+      const int margen = 22;
+      const int altoBoton = 38;
+      var anchoContenido = ClientSize.Width - (margen * 2);
+      if (anchoContenido < 100) return;
+
+      _bannerEstado.Width = anchoContenido;
+      _progreso.Width = anchoContenido;
+      _contenedorRegistro.Width = anchoContenido;
+
+      // "Versión nueva" se acomoda a la mitad derecha de la tarjeta.
+      var tarjeta = _lblVersionNueva.Parent;
+      if (tarjeta != null)
+      {
+        var mitadTarjeta = tarjeta.ClientSize.Width / 2;
+        _lblVersionNueva.Left = Math.Max(_lblVersionInstalada.Right + 20, mitadTarjeta);
+      }
+
+      // Layout vertical explícito: evita que la consola pise los botones cuando
+      // AjustarAlContenido() cambia ClientSize (los anchors Bottom pueden desfasarse).
+      int yBotones = ClientSize.Height - margen - altoBoton;
+      _btnActualizar.Top = yBotones;
+      _btnRegistro.Top = yBotones;
+      _btnCerrar.Top = yBotones;
+
+      var altoRegistro = yBotones - _contenedorRegistro.Top - 14;
+      if (altoRegistro < 80) altoRegistro = 80;
+      _contenedorRegistro.Height = altoRegistro;
+
+      // "Cerrar" va anclado al borde derecho con el mismo margen que el izquierdo.
+      _btnCerrar.Left = ClientSize.Width - margen - _btnCerrar.Width;
+
+      // Evitar solapamiento si la ventana queda muy angosta.
+      var minimoCerrar = _btnRegistro.Right + 12;
+      if (_btnCerrar.Left < minimoCerrar)
+        _btnCerrar.Left = minimoCerrar;
+    }
+
+    private void DibujarCabecera(Graphics g, Panel cabecera)
+    {
+      g.SmoothingMode = SmoothingMode.AntiAlias;
+
+      // Ícono: dos flechas circulares (actualización).
+      var cx = 36f;
+      var cy = 36f;
+      var r = 14f;
+      using (var lapiz = new Pen(Color.FromArgb(235, 245, 255), 2.2f))
+      {
+        lapiz.StartCap = LineCap.Round;
+        lapiz.EndCap = LineCap.Round;
+
+        g.DrawArc(lapiz, cx - r, cy - r, r * 2, r * 2, -60, 240);
+        g.DrawArc(lapiz, cx - r, cy - r, r * 2, r * 2, 120, 240);
+
+        // Punta de flecha 1 (arriba derecha)
+        var a1 = new PointF(cx + r * 0.52f, cy - r * 0.86f);
+        g.DrawLines(lapiz, new[]
+        {
+          new PointF(a1.X - 5, a1.Y + 1),
+          a1,
+          new PointF(a1.X - 1, a1.Y + 6)
+        });
+
+        // Punta de flecha 2 (abajo izquierda)
+        var a2 = new PointF(cx - r * 0.52f, cy + r * 0.86f);
+        g.DrawLines(lapiz, new[]
+        {
+          new PointF(a2.X + 5, a2.Y - 1),
+          a2,
+          new PointF(a2.X + 1, a2.Y - 6)
+        });
+      }
+    }
+
+    private void DibujarBadgeVersion(Graphics g, Panel badge)
+    {
+      g.SmoothingMode = SmoothingMode.AntiAlias;
+      var rect = new Rectangle(0, 0, badge.Width - 1, badge.Height - 1);
+      using (var ruta = DibujoUi.RutaRedondeada(rect, 15))
+      using (var fondo = new SolidBrush(Color.FromArgb(53, 83, 122)))
+      using (var borde = new Pen(Color.FromArgb(95, 130, 175), 1f))
+      {
+        g.FillPath(fondo, ruta);
+        g.DrawPath(borde, ruta);
       }
     }
 
@@ -297,7 +798,10 @@ namespace ServicioComunitario.Actualizador
       _verificacion = resultado.Verificacion;
 
       if (_manifiesto != null)
+      {
         _lblVersionNueva.Text = "Versión nueva: " + _manifiesto.Version;
+        _lblBadgeVersion.Text = "Versión " + _manifiesto.Version;
+      }
 
       if (_instalacion != null)
         _lblVersionInstalada.Text = "Versión instalada: " + _instalacion.VersionInstalada();
@@ -336,7 +840,8 @@ namespace ServicioComunitario.Actualizador
         }
         CambiarEstado(Estado.Error);
         if (sinInstalacion)
-          _lblEstado.Text = "Sistema no instalado en este equipo";
+          _bannerEstado.AplicarPaleta(EstadoBanner.Error,
+            "No se puede actualizar — Sistema no instalado en este equipo");
       }
     }
 
@@ -466,50 +971,53 @@ namespace ServicioComunitario.Actualizador
     {
       _estado = estado;
       _progreso.Visible = estado == Estado.Comprobando || estado == Estado.Aplicando;
+
       switch (estado)
       {
         case Estado.Comprobando:
-          _lblEstado.Text = "Revisando la instalación...";
-          _lblEstado.ForeColor = Color.FromArgb(30, 90, 160);
+          _bannerEstado.AplicarPaleta(EstadoBanner.Info, "Revisando la instalación...");
           _btnActualizar.Text = "Comprobando...";
+          _btnActualizar.Icono = IconoBoton.Recarga;
           _btnActualizar.Enabled = false;
           _btnCerrar.Enabled = true;
           break;
 
         case Estado.Listo:
-          _lblEstado.Text = "Listo para actualizar";
-          _lblEstado.ForeColor = Color.FromArgb(22, 120, 60);
+          _bannerEstado.AplicarPaleta(EstadoBanner.Exito, "Listo para actualizar");
           _btnActualizar.Text = "Actualizar";
+          _btnActualizar.Icono = IconoBoton.Recarga;
           _btnActualizar.Enabled = true;
           _btnCerrar.Enabled = true;
           break;
 
         case Estado.Error:
-          _lblEstado.Text = "No se puede actualizar";
-          _lblEstado.ForeColor = Color.FromArgb(170, 40, 40);
+          _bannerEstado.AplicarPaleta(EstadoBanner.Error,
+            "No se puede actualizar — Revisá los detalles del registro");
           _btnActualizar.Text = "Revisar de nuevo";
+          _btnActualizar.Icono = IconoBoton.Recarga;
           _btnActualizar.Enabled = true;
           _btnCerrar.Enabled = true;
           break;
 
         case Estado.Aplicando:
-          _lblEstado.Text = "Actualizando... no cierres esta ventana";
-          _lblEstado.ForeColor = Color.FromArgb(30, 90, 160);
+          _bannerEstado.AplicarPaleta(EstadoBanner.Info,
+            "Actualizando... no cierres esta ventana");
           _btnActualizar.Text = "Actualizando...";
+          _btnActualizar.Icono = IconoBoton.Recarga;
           _btnActualizar.Enabled = false;
           _btnCerrar.Enabled = false;
           break;
 
         case Estado.Completado:
-          _lblEstado.Text = "Actualización completada";
-          _lblEstado.ForeColor = Color.FromArgb(22, 120, 60);
+          _bannerEstado.AplicarPaleta(EstadoBanner.Exito, "Actualización completada");
           _btnActualizar.Text = "Actualizado";
+          _btnActualizar.Icono = IconoBoton.Recarga;
           _btnActualizar.Enabled = false;
           _btnCerrar.Enabled = true;
           break;
 
         default:
-          _lblEstado.Text = "Iniciando...";
+          _bannerEstado.AplicarPaleta(EstadoBanner.Info, "Iniciando...");
           _btnActualizar.Enabled = false;
           break;
       }
@@ -538,32 +1046,32 @@ namespace ServicioComunitario.Actualizador
         if (medida.Width > anchoMaxLinea) anchoMaxLinea = medida.Width;
       }
 
-      // Ancho de ventana = texto + márgenes/borde/barra + padding lateral.
-      // Mínimo para que quepan los botones (22+190+12+120+gap+100+22 = 466).
-      var anchoVentana = Math.Max(500, Math.Min(680, anchoMaxLinea + 70));
-      var anchoTexto = anchoVentana - 66; // 22 izq + 22 der + borde/barra
+      // Ancho de ventana = texto + márgenes + padding interno del contenedor + barra.
+      var anchoVentana = Math.Max(680, Math.Min(900, anchoMaxLinea + 120));
+      var anchoTexto = anchoVentana - 44 - _contenedorRegistro.Padding.Horizontal - 24;
 
       var altoTexto = 0;
       foreach (var linea in lineas)
       {
         var texto = string.IsNullOrEmpty(linea) ? " " : linea;
         var medida = TextRenderer.MeasureText(texto, _txtRegistro.Font,
-          new Size(anchoTexto, int.MaxValue),
+          new Size(Math.Max(200, anchoTexto), int.MaxValue),
           TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix |
           TextFormatFlags.TextBoxControl);
         altoTexto += medida.Height;
       }
 
-      // Límites: al menos 6 líneas, como máximo 16 líneas visibles.
       var altoLinea = _txtRegistro.Font.Height + 2;
-      var minimoRegistro = altoLinea * 6 + 8;
-      var maximoRegistro = altoLinea * 16 + 8;
-      var altoRegistro = Math.Max(minimoRegistro, Math.Min(maximoRegistro, altoTexto + 16));
+      var minimoRegistro = altoLinea * 6 + _contenedorRegistro.Padding.Vertical + 8;
+      var maximoRegistro = altoLinea * 16 + _contenedorRegistro.Padding.Vertical + 8;
+      var altoRegistro = Math.Max(minimoRegistro, Math.Min(maximoRegistro,
+        altoTexto + _contenedorRegistro.Padding.Vertical + 16));
 
-      // 142 (inicio registro) + alto registro + 10 (gap) + 38 (botón) + 18 (margen inferior)
-      var alto = 142 + altoRegistro + 66;
+      // 212 (inicio contenedor) + alto registro + 14 (gap) + 38 (botón) + 22 (margen inferior)
+      var alto = 212 + altoRegistro + 14 + 38 + 22;
 
       ClientSize = new Size(anchoVentana, alto);
+      AplicarLayoutCompleto();
     }
 
     private void BtnRegistroClick(object emisor, EventArgs evento)
