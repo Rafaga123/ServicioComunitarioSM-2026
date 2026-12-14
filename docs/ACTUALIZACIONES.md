@@ -5,10 +5,11 @@ El `setup.exe` sigue siendo el instalador completo; el actualizador es un
 artefacto aparte que reemplaza código y SPA sin tocar la base de datos, el
 `.env`, el administrador, Tailscale ni los archivos adjuntos.
 
-> **Estado (2026-12-14):** el motor ya detecta la instalación, simula las
-> comprobaciones previas, aplica el payload con respaldo y hace rollback
-> automático. Falta la interfaz de un botón, el empaquetado final y la prueba
-> sobre una instalación real con servicio de Windows.
+> **Estado (2026-12-14):** el actualizador ya detecta la instalación, verifica
+> todo antes de tocar nada, respalda, aplica el payload y hace rollback
+> automático. Tiene una interfaz de un botón y se empaqueta como un único EXE
+> con manifiesto y payload embebidos. Falta probarlo sobre una instalación real
+> con servicio de Windows (VM) antes de distribuirlo.
 
 ## Regla principal
 
@@ -71,7 +72,7 @@ El motor usa estos campos para decidir:
 
 El actualizador no pregunta rutas. Busca:
 
-1. `HKLM\Software\ServicioComunitario\AppDir` (se agregará al instalador).
+1. `HKLM\Software\ServicioComunitario\AppDir` (el instalador lo escribe).
 2. La clave de desinstalación de Inno Setup, valor `InstallLocation`.
 3. Fallback: `C:\Program Files\ServicioComunitario`.
 
@@ -113,6 +114,25 @@ El resultado queda en `{datos}\logs\actualizacion-<versión>-<fecha>.log`.
   adjuntos.
 - Nunca se borra `{datos}` ni `{app}\app\.venv`.
 
+## Uso en la institución
+
+La persona designada recibe un solo archivo, por ejemplo
+`Actualizar-ServicioComunitario-1.1.0.exe`, y hace esto:
+
+1. Doble clic en el archivo y aceptar el aviso de SmartScreen
+   (*Más información → Ejecutar de todas formas*).
+2. Aceptar el pedido de permisos de administrador (UAC).
+3. Esperar a que la ventana muestre **Listo para actualizar**.
+4. Pulsar **Actualizar** y confirmar.
+5. Esperar el mensaje de actualización completada.
+
+La ventana muestra el detalle de cada comprobación y una barra de progreso
+mientras trabaja. Si algo no está en orden, el botón cambia a **Revisar de
+nuevo** y se explican los errores; no se modificó nada.
+
+El registro completo queda en `{datos}\logs\actualizacion-<versión>-<fecha>.log`
+y se puede abrir con **Ver registro**.
+
 ## Uso durante el desarrollo
 
 Compilar el núcleo de consola:
@@ -121,12 +141,23 @@ Compilar el núcleo de consola:
 powershell -ExecutionPolicy Bypass -File backend\installer\updater\build_updater.ps1
 ```
 
-Generar un payload desde el código actual (sin recompilar el frontend):
+Generar un payload desde el código actual (sin recompilar el frontend) y el EXE
+con manifiesto y payload embebidos:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File backend\installer\updater\build_updater.ps1 `
-  -ArmarPayload -OmitirFrontend -Version 1.1.0
+  -ArmarPayload -OmitirFrontend -Winexe -Version 1.1.0
 ```
+
+Para incluir los wheels offline (necesario si cambian las dependencias) agregar
+`-IncluirWheels`. La compilación completa de release lo hace sola:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File backend\installer\build_release.ps1
+```
+
+Eso deja en `backend\installer\output` tanto `setup.exe` como
+`Actualizar-ServicioComunitario-<versión>.exe`.
 
 Simular contra una instalación existente:
 
@@ -159,8 +190,7 @@ powershell -ExecutionPolicy Bypass -File backend\installer\updater\tests\ejecuta
 
 ## Próximos pasos
 
-1. Interfaz WinForms de un botón con progreso y resultado.
-2. Generación del EXE único con payload y wheels.
-3. Pruebas en una VM con una instalación previa.
-4. Integración de `AppDir` y `version.json` en el `setup.exe`.
-5. Publicación del procedimiento para la persona designada.
+1. Probar el EXE completo en una VM con una instalación previa y servicio real.
+2. Verificar el rollback en la VM forzando un fallo de salud.
+3. Publicar el procedimiento para la persona designada.
+4. Firmar digitalmente el EXE más adelante, si se consigue un certificado.

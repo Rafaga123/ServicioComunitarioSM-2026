@@ -264,12 +264,16 @@ if ($fuentes.Count -eq 0) { throw 'No hay archivos .cs para compilar.' }
 $csc = Find-Csc
 $argumentos = @(
   '/nologo',
+  '/optimize+',
   $(if ($Winexe) { '/target:winexe' } else { '/target:exe' }),
   "/out:`"$Salida`"",
+  $(if ($Winexe) { '/main:ServicioComunitario.Actualizador.InterfazPrograma' } else { '/main:ServicioComunitario.Actualizador.Programa' }),
   '/r:System.Runtime.Serialization.dll',
   '/r:System.ServiceProcess.dll',
   '/r:System.IO.Compression.dll',
   '/r:System.IO.Compression.FileSystem.dll',
+  '/r:System.Windows.Forms.dll',
+  '/r:System.Drawing.dll',
   "/resource:`"$Manifiesto`",manifest.json"
 )
 

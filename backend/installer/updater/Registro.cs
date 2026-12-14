@@ -10,15 +10,17 @@ namespace ServicioComunitario.Actualizador
   {
     private readonly object _candado = new object();
     private readonly string _ruta;
+    private readonly Action<string> _observador;
 
     public string Ruta { get { return _ruta; } }
 
-    public Registro(string datosDir, string version)
+    public Registro(string datosDir, string version, Action<string> observador = null)
     {
       var logs = Path.Combine(datosDir, "logs");
       Directory.CreateDirectory(logs);
       var sello = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
       _ruta = Path.Combine(logs, "actualizacion-" + version + "-" + sello + ".log");
+      _observador = observador;
       Escribir("INFO", "Inicio del actualizador " + version);
     }
 
@@ -40,6 +42,11 @@ namespace ServicioComunitario.Actualizador
         var linea = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) +
           " [" + nivel + "] " + mensaje + Environment.NewLine;
         File.AppendAllText(_ruta, linea, new UTF8Encoding(false));
+
+        if (_observador != null)
+        {
+          try { _observador(nivel + ": " + mensaje); } catch { }
+        }
       }
     }
   }

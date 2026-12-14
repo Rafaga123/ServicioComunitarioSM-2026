@@ -1,14 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
 using System.Text;
 
 namespace ServicioComunitario.Actualizador
 {
   /// <summary>
-  /// Núcleo de consola del actualizador. En esta primera etapa solo detecta la
-  /// instalación y simula las comprobaciones; no reemplaza archivos.
+  /// Interfaz de consola para probar la detección, las comprobaciones y la
+  /// aplicación del paquete. La versión que recibe la institución usa WinForms.
   /// </summary>
   internal static class Programa
   {
@@ -38,7 +37,7 @@ namespace ServicioComunitario.Actualizador
 
       try
       {
-        var manifiesto = CargarManifiesto();
+        var manifiesto = Origen.CargarManifiesto(_manifestRuta);
         manifiesto.Validar();
 
         if (_soloVersion)
@@ -55,7 +54,7 @@ namespace ServicioComunitario.Actualizador
           Console.WriteLine("Fecha:  " + manifiesto.Fecha);
         Console.WriteLine();
 
-        var payloadTemporal = ExtraerPayloadSiHaceFalta();
+        var payloadTemporal = Origen.ExtraerPayload(_payloadRuta);
         try
         {
           List<string> erroresDeteccion;
@@ -169,34 +168,6 @@ namespace ServicioComunitario.Actualizador
         }
       }
       return true;
-    }
-
-    private static Manifiesto CargarManifiesto()
-    {
-      if (!string.IsNullOrWhiteSpace(_manifestRuta))
-        return Manifiesto.Cargar(_manifestRuta);
-
-      return Manifiesto.CargarDeRecurso("manifest.json");
-    }
-
-    private static string ExtraerPayloadSiHaceFalta()
-    {
-      if (!string.IsNullOrWhiteSpace(_payloadRuta))
-        return _payloadRuta;
-
-      var assembly = Assembly.GetExecutingAssembly();
-      using (var stream = assembly.GetManifestResourceStream("payload.zip"))
-      {
-        if (stream == null) return null;
-
-        var ruta = Path.Combine(Path.GetTempPath(),
-          "servicio-comunitario-payload-" + Guid.NewGuid().ToString("N") + ".zip");
-        using (var salida = File.Create(ruta))
-        {
-          stream.CopyTo(salida);
-        }
-        return ruta;
-      }
     }
 
     private static void ImprimirResultado(ResultadoVerificacion resultado)

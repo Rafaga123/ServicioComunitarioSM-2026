@@ -32,7 +32,7 @@ function Find-Csc {
 }
 
 $fuentes = @(Get-ChildItem -Path $UpdaterDir -Filter '*.cs' -File |
-  Where-Object { $_.Name -ne 'Programa.cs' } |
+  Where-Object { $_.Name -ne 'Programa.cs' -and $_.Name -ne 'Interfaz.cs' } |
   Sort-Object Name |
   ForEach-Object { $_.FullName })
 if ($fuentes.Count -eq 0) { throw 'No hay archivos .cs del actualizador.' }
@@ -42,6 +42,7 @@ $csc = Find-Csc
 $argumentos = @(
   '/nologo',
   '/target:exe',
+  '/main:TestHarness',
   "/out:`"$salida`"",
   '/r:System.Runtime.Serialization.dll',
   '/r:System.ServiceProcess.dll',
