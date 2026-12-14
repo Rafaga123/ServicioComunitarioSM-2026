@@ -188,6 +188,22 @@ Ejecutar las pruebas automáticas del motor (sin servicio ni administrador):
 powershell -ExecutionPolicy Bypass -File backend\installer\updater\tests\ejecutar_pruebas.ps1
 ```
 
+Si existe `backend\installer\updater\.build\payload.zip`, las pruebas usan también
+el paquete real y cubren:
+
+1. Actualización exitosa con reemplazo de código y `version.json`.
+2. Rollback automático cuando falla el health check.
+3. Rollback cuando cambian las dependencias y faltan los wheels.
+4. Rechazo si quedó un marcador de actualización pendiente.
+5. Rechazo si el payload fue alterado (SHA256 distinto al manifiesto).
+6. Aplicación del payload real completo (SPA incluida) conservando `.venv`,
+   el XML del servicio, el `.env`, `version.json` anterior y los adjuntos.
+7. Cambio de dependencias instalando el entorno nuevo desde los wheels offline
+   reales (requiere Python 3.11 local; si no está, la prueba se omite).
+
+Estas pruebas no reemplazan la verificación del servicio de Windows real ni del
+health check por Tailscale: eso se confirma en la VM o en la PC de la institución.
+
 ## Próximos pasos
 
 1. Probar el EXE completo en una VM con una instalación previa y servicio real.

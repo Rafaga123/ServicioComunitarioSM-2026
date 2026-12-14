@@ -58,7 +58,18 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path $salida)) {
 }
 
 Write-Host 'Ejecutando pruebas...'
-& $salida
+$payload = Join-Path $UpdaterDir '.build\payload.zip'
+$manifiesto = Join-Path $UpdaterDir '.build\manifest.json'
+$argumentosPrueba = @()
+if ((Test-Path $payload) -and (Test-Path $manifiesto)) {
+  $argumentosPrueba = @($payload, $manifiesto)
+  Write-Host 'Se probará también con el payload real generado.'
+}
+else {
+  Write-Host 'Sin payload real generado: se omiten las pruebas con el paquete completo.'
+}
+
+& $salida @argumentosPrueba
 if ($LASTEXITCODE -ne 0) {
   throw "Las pruebas fallaron (código $LASTEXITCODE)."
 }
