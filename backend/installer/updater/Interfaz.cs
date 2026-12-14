@@ -143,7 +143,7 @@ namespace ServicioComunitario.Actualizador
         Multiline = true,
         ReadOnly = true,
         ScrollBars = ScrollBars.Vertical,
-        WordWrap = false,
+        WordWrap = true,
         BackColor = Color.White,
         BorderStyle = BorderStyle.FixedSingle,
         Font = new Font("Consolas", 8.25F)
@@ -184,6 +184,13 @@ namespace ServicioComunitario.Actualizador
       };
       _btnCerrar.Click += (emisor, evento) => Close();
       Controls.Add(_btnCerrar);
+
+      _progreso.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+      _txtRegistro.Anchor = AnchorStyles.Top | AnchorStyles.Bottom |
+                            AnchorStyles.Left | AnchorStyles.Right;
+      _btnActualizar.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+      _btnRegistro.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+      _btnCerrar.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
 
       FormClosing += AlCerrarVentana;
       FormClosed += (emisor, evento) => LimpiarPayloadTemporal();
@@ -301,7 +308,9 @@ namespace ServicioComunitario.Actualizador
         return;
       }
 
-      ImprimirVerificacion(resultado.Verificacion);
+      var sinInstalacion = PareceEquipoSinInstalacion(resultado.Verificacion);
+      if (!sinInstalacion)
+        ImprimirVerificacion(resultado.Verificacion);
 
       if (resultado.Verificacion != null && resultado.Verificacion.Ok)
       {
@@ -312,7 +321,6 @@ namespace ServicioComunitario.Actualizador
       else
       {
         Escribir("");
-        var sinInstalacion = PareceEquipoSinInstalacion(resultado.Verificacion);
         if (sinInstalacion)
         {
           Escribir("Este equipo no tiene instalado Servicio Comunitario SM.");
@@ -333,20 +341,14 @@ namespace ServicioComunitario.Actualizador
     {
       if (verificacion == null) return false;
 
-      var sinAplicacion = false;
-      var sinServicio = false;
       foreach (var error in verificacion.Errores)
       {
         if (error.IndexOf("No se encontró la carpeta de la aplicación",
               StringComparison.OrdinalIgnoreCase) >= 0)
-          sinAplicacion = true;
-
-        if (error.IndexOf("No existe el servicio de Windows",
-              StringComparison.OrdinalIgnoreCase) >= 0)
-          sinServicio = true;
+          return true;
       }
 
-      return sinAplicacion && sinServicio;
+      return false;
     }
 
     private void ImprimirVerificacion(ResultadoVerificacion verificacion)
@@ -461,7 +463,6 @@ namespace ServicioComunitario.Actualizador
     {
       _estado = estado;
       _progreso.Visible = estado == Estado.Comprobando || estado == Estado.Aplicando;
-
       switch (estado)
       {
         case Estado.Comprobando:
@@ -509,6 +510,35 @@ namespace ServicioComunitario.Actualizador
           _btnActualizar.Enabled = false;
           break;
       }
+
+      if (estado == Estado.Listo || estado == Estado.Error || estado == Estado.Completado)
+        AjustarAlContenido();
+    }
+
+    /// <summary>
+    /// Ajusta la ventana al texto realmente visible: ancho fijo y cómodo, alto
+    /// según las líneas (con ajuste de línea) y topes para no tapar la pantalla.
+    /// </summary>
+    private void AjustarAlContenido()
+    {
+      const int anchoVentana = 600;
+      const int anchoTexto = anchoVentana - 63; // márgenes, borde y barra
+
+      var altoTexto = 0;
+      foreach (var linea in _txtRegistro.Lines)
+      {
+        var texto = linea.Length == 0 ? " " : linea;
+        var medida = TextRenderer.MeasureText(texto, _txtRegistro.Font,
+          new Size(anchoTexto, int.MaxValue),
+          TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix |
+          TextFormatFlags.TextBoxControl);
+        altoTexto += medida.Height;
+      }
+
+      var altoRegistro = Math.Max(80, Math.Min(300, altoTexto + 8));
+      var alto = 220 + altoRegistro; // encabezado, versiones, estado y botones
+
+      ClientSize = new Size(anchoVentana, alto);
     }
 
     private void BtnRegistroClick(object emisor, EventArgs evento)
