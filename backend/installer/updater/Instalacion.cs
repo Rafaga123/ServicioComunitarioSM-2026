@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.ServiceProcess;
 using Microsoft.Win32;
 
 namespace ServicioComunitario.Actualizador
@@ -165,54 +164,12 @@ namespace ServicioComunitario.Actualizador
 
     public bool ExisteServicio()
     {
-      return ServicioInstalado();
-    }
-
-    private static bool ServicioInstalado()
-    {
-      try
-      {
-        using (var servicio = new ServiceController(IdServicio))
-        {
-          var estado = servicio.Status;
-          return true;
-        }
-      }
-      catch (InvalidOperationException)
-      {
-        return false;
-      }
-      catch (System.ComponentModel.Win32Exception)
-      {
-        // Sin permisos para consultar no se puede afirmar que no exista.
-        // sc.exe query devuelve un código más fiable en ese caso.
-        try
-        {
-          var salida = Utilidades.EjecutarYLeer(
-            Path.Combine(Environment.SystemDirectory, "sc.exe"),
-            "query " + IdServicio, 10000);
-          return salida.IndexOf("SERVICE_NAME", StringComparison.OrdinalIgnoreCase) >= 0;
-        }
-        catch
-        {
-          return false;
-        }
-      }
+      return ControlServicioWindows.Instalado();
     }
 
     public string EstadoServicio()
     {
-      try
-      {
-        using (var servicio = new ServiceController(IdServicio))
-        {
-          return servicio.Status.ToString();
-        }
-      }
-      catch (Exception error)
-      {
-        return "desconocido (" + error.Message + ")";
-      }
+      return new ControlServicioWindows().Estado();
     }
 
     private static string LeerRegistro(string subclave, string valor)

@@ -14,6 +14,8 @@ param(
   [string]$Version,
   [string]$MinVersion = '1.0.0',
   [switch]$IncluirWheels,
+  [switch]$ArmarPayload,
+  [switch]$OmitirFrontend,
   [switch]$Winexe
 )
 
@@ -31,6 +33,8 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
   if ($Version) { $reintento += @('-Version', $Version) }
   if ($MinVersion) { $reintento += @('-MinVersion', $MinVersion) }
   if ($IncluirWheels) { $reintento += '-IncluirWheels' }
+  if ($ArmarPayload) { $reintento += '-ArmarPayload' }
+  if ($OmitirFrontend) { $reintento += '-OmitirFrontend' }
   if ($Winexe) { $reintento += '-Winexe' }
   & $powershell51 @reintento
   exit $LASTEXITCODE
@@ -82,6 +86,96 @@ function Find-Csc {
   throw 'No se encontró csc.exe de .NET Framework 4.x.'
 }
 
+function Assert-Comando([string]$Nombre) {
+  if (-not (Get-Command $Nombre -ErrorAction SilentlyContinue)) {
+    throw "Falta el comando $Nombre en el PATH."
+  }
+}
+
+function New-FrontendBuild {
+  if ($OmitirFrontend) {
+    Write-Host 'Frontend: se usa la SPA que ya está en backend\app\static.'
+    return
+  }
+
+  Assert-Comando 'npm'
+  $frontend = Join-Path $RepoRoot 'frontend'
+  Push-Location $frontend
+  try {
+    Write-Host 'Compilando frontend...'
+    npm ci
+    if ($LASTEXITCODE -ne 0) { throw 'npm ci falló.' }
+    npm run build
+    if ($LASTEXITCODE -ne 0) { throw 'npm run build falló.' }
+  }
+  finally {
+    Pop-Location
+  }
+
+  $static = Join-Path $BackendDir 'app\static'
+  if (Test-Path $static) { Remove-Item $static -Recurse -Force }
+  New-Item -ItemType Directory -Force -Path $static | Out-Null
+  Copy-Item (Join-Path $frontend 'dist\*') $static -Recurse -Force
+  Write-Host "SPA copiada a $static"
+}
+
+function New-Payload {
+  New-FrontendBuild
+
+  $stage = Join-Path $BuildDir 'payload-stage'
+  if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+  $stageApp = Join-Path $stage 'app'
+  New-Item -ItemType Directory -Force -Path $stageApp | Out-Null
+
+  Write-Host 'Copiando código de la aplicación al payload...'
+  $null = robocopy (Join-Path $BackendDir 'app') $stageApp /E `
+    /XD .venv __pycache__ .pytest_cache `
+    /XF *.pyc *.pyo .env database.db
+  if ($LASTEXITCODE -ge 8) { throw 'No se pudo copiar el código de la aplicación.' }
+
+  Copy-Item (Join-Path $BackendDir 'requirements.txt') (Join-Path $stageApp 'requirements.txt') -Force
+
+  $scriptsStage = Join-Path $stageApp 'scripts'
+  New-Item -ItemType Directory -Force -Path $scriptsStage | Out-Null
+  $scripts = Get-ChildItem -Path (Join-Path $BackendDir 'scripts') -Filter '*.py' -File
+  if ($scripts) { Copy-Item $scripts.FullName $scriptsStage -Force }
+
+  $configStage = Join-Path $stageApp 'installer\tools'
+  New-Item -ItemType Directory -Force -Path $configStage | Out-Null
+  Copy-Item (Join-Path $BackendDir 'installer\tools\configurar_instalacion.py') $configStage -Force
+
+  $winswStage = Join-Path $stageApp 'installer\winsw'
+  New-Item -ItemType Directory -Force -Path $winswStage | Out-Null
+  Copy-Item (Join-Path $BackendDir 'installer\winsw\servicio-comunitario.xml') $winswStage -Force
+
+  if (-not (Test-Path (Join-Path $stageApp 'static\index.html'))) {
+    Write-Warning 'El payload no tiene static\index.html. La SPA podría no actualizarse.'
+  }
+
+  if ($IncluirWheels) {
+    $wheelsOrigen = Join-Path $InstallerDir 'payload\wheels'
+    if (-not (Test-Path $wheelsOrigen)) {
+      throw 'No hay wheels offline. Ejecutá build_release.ps1 una vez o compilá sin -IncluirWheels.'
+    }
+    Write-Host 'Copiando wheels offline al payload...'
+    $null = robocopy $wheelsOrigen (Join-Path $stage 'wheels') /E
+    if ($LASTEXITCODE -ge 8) { throw 'No se pudieron copiar los wheels.' }
+  }
+
+  $payload = Join-Path $BuildDir 'payload.zip'
+  if (Test-Path $payload) { Remove-Item $payload -Force }
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [System.IO.Compression.ZipFile]::CreateFromDirectory(
+    $stage,
+    $payload,
+    [System.IO.Compression.CompressionLevel]::Optimal,
+    $false)
+
+  $info = Get-Item $payload
+  Write-Host "Payload generado: $payload ($([math]::Round($info.Length / 1MB, 1)) MB)"
+  return $payload
+}
+
 if (-not $Version) {
   $Version = (Get-Content (Join-Path $BackendDir 'VERSION') -Raw).Trim()
 }
@@ -98,6 +192,10 @@ try {
 
 New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+
+if ($ArmarPayload) {
+  $Payload = New-Payload
+}
 
 if (-not $Manifiesto) {
   $dbHash = Get-HashCombinado @(
@@ -170,6 +268,8 @@ $argumentos = @(
   "/out:`"$Salida`"",
   '/r:System.Runtime.Serialization.dll',
   '/r:System.ServiceProcess.dll',
+  '/r:System.IO.Compression.dll',
+  '/r:System.IO.Compression.FileSystem.dll',
   "/resource:`"$Manifiesto`",manifest.json"
 )
 

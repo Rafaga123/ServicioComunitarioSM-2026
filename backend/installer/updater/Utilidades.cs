@@ -111,6 +111,80 @@ namespace ServicioComunitario.Actualizador
       return bytes + " B";
     }
 
+    public static string JsonQuote(string texto)
+    {
+      if (texto == null) return "null";
+      var resultado = new StringBuilder(texto.Length + 2);
+      resultado.Append('"');
+      foreach (var caracter in texto)
+      {
+        switch (caracter)
+        {
+          case '\\': resultado.Append("\\\\"); break;
+          case '"': resultado.Append("\\\""); break;
+          case '\r': resultado.Append("\\r"); break;
+          case '\n': resultado.Append("\\n"); break;
+          case '\t': resultado.Append("\\t"); break;
+          default:
+            if (caracter < 32)
+              resultado.Append("\\u" + ((int)caracter).ToString("x4", CultureInfo.InvariantCulture));
+            else
+              resultado.Append(caracter);
+            break;
+        }
+      }
+      resultado.Append('"');
+      return resultado.ToString();
+    }
+
+    public static bool Contiene(string[] valores, string buscado)
+    {
+      if (valores == null) return false;
+      foreach (var valor in valores)
+      {
+        if (string.Equals(valor, buscado, StringComparison.OrdinalIgnoreCase))
+          return true;
+      }
+      return false;
+    }
+
+    /// <summary>Copia un árbol de carpetas omitiendo nombres y extensiones.</summary>
+    public static void CopiarDirectorio(string origen, string destino,
+      string[] directoriosOmitidos, string[] extensionesOmitidas)
+    {
+      Directory.CreateDirectory(destino);
+
+      foreach (var archivo in Directory.GetFiles(origen))
+      {
+        var nombre = Path.GetFileName(archivo);
+        if (Contiene(extensionesOmitidas, Path.GetExtension(nombre))) continue;
+        File.Copy(archivo, Path.Combine(destino, nombre), true);
+      }
+
+      foreach (var carpeta in Directory.GetDirectories(origen))
+      {
+        var nombre = Path.GetFileName(carpeta);
+        if (Contiene(directoriosOmitidos, nombre)) continue;
+        CopiarDirectorio(carpeta, Path.Combine(destino, nombre),
+          directoriosOmitidos, extensionesOmitidas);
+      }
+    }
+
+    /// <summary>Vacía una carpeta conservando los nombres indicados.</summary>
+    public static void LimpiarDirectorio(string ruta, string[] conservar)
+    {
+      foreach (var entrada in Directory.GetFileSystemEntries(ruta))
+      {
+        var nombre = Path.GetFileName(entrada);
+        if (Contiene(conservar, nombre)) continue;
+
+        if (Directory.Exists(entrada))
+          Directory.Delete(entrada, true);
+        else
+          File.Delete(entrada);
+      }
+    }
+
     public static string EjecutarYLeer(string ejecutable, string argumentos, int timeoutMs)
     {
       var inicio = new System.Diagnostics.ProcessStartInfo

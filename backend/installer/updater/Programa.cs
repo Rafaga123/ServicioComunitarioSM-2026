@@ -16,7 +16,7 @@ namespace ServicioComunitario.Actualizador
     private static string _datosDir;
     private static string _manifestRuta;
     private static string _payloadRuta;
-    private static bool _simular = true;
+    private static bool _aplicar;
     private static bool _ayuda;
     private static bool _soloVersion;
 
@@ -79,11 +79,36 @@ namespace ServicioComunitario.Actualizador
             return 1;
           }
 
+          if (!_aplicar)
+          {
+            Console.WriteLine();
+            Console.WriteLine("SIMULACIÓN CORRECTA: la instalación está lista para actualizar.");
+            return 0;
+          }
+
+          if (string.IsNullOrWhiteSpace(payloadTemporal) || !File.Exists(payloadTemporal))
+          {
+            Console.WriteLine();
+            Console.WriteLine("ERROR: no hay payload para aplicar.");
+            return 1;
+          }
+
           Console.WriteLine();
-          Console.WriteLine(_simular
-            ? "SIMULACIÓN CORRECTA: la instalación está lista para actualizar."
-            : "COMPROBACIONES CORRECTAS: la instalación está lista para actualizar.");
-          return 0;
+          Console.WriteLine("Aplicando actualización...");
+          var registro = new Registro(instalacion.DirectorioDatos, manifiesto.Version);
+          var aplicador = new Aplicador(instalacion, manifiesto, payloadTemporal, registro);
+          try
+          {
+            aplicador.Aplicar();
+            return 0;
+          }
+          catch (ActualizacionFallidaException error)
+          {
+            Console.WriteLine();
+            Console.WriteLine(error.Message);
+            Console.WriteLine("Registro: " + registro.Ruta);
+            return 1;
+          }
         }
         finally
         {
@@ -117,7 +142,10 @@ namespace ServicioComunitario.Actualizador
             _soloVersion = true;
             break;
           case "--simular":
-            _simular = true;
+            _aplicar = false;
+            break;
+          case "--aplicar":
+            _aplicar = true;
             break;
           case "--app-dir":
             if (++i >= args.Length) return false;
@@ -200,18 +228,18 @@ namespace ServicioComunitario.Actualizador
       Console.WriteLine();
       Console.WriteLine("Uso:");
       Console.WriteLine("  Actualizador --simular [opciones]");
+      Console.WriteLine("  Actualizador --aplicar [opciones]");
       Console.WriteLine("  Actualizador --version");
       Console.WriteLine();
       Console.WriteLine("Opciones:");
       Console.WriteLine("  --simular             Detecta y verifica sin modificar nada (por defecto).");
+      Console.WriteLine("  --aplicar             Respalda, reemplaza, verifica y hace rollback si falla.");
       Console.WriteLine("  --app-dir <ruta>      Fuerza la carpeta de la aplicación ({app}\\app).");
       Console.WriteLine("  --datos-dir <ruta>    Fuerza la carpeta de datos.");
       Console.WriteLine("  --manifest <ruta>     Usa un manifiesto externo (desarrollo).");
       Console.WriteLine("  --payload <ruta>      Usa un payload externo (desarrollo).");
       Console.WriteLine("  --version             Muestra la versión del paquete.");
       Console.WriteLine("  --ayuda               Muestra esta ayuda.");
-      Console.WriteLine();
-      Console.WriteLine("Esta etapa no aplica la actualización: solo simula y verifica.");
     }
   }
 }

@@ -322,9 +322,12 @@ namespace ServicioComunitario.Actualizador
       }
       catch (Exception error)
       {
-        // No se aborta: el servicio puede seguir disponible por IP local. Se
-        // avisa para que el operador lo revise antes de actualizar.
-        resultado.Avisos.Add("Tailscale no respondió correctamente: " + error.Message);
+        // El servicio se publica en la IP de Tailscale. Si la red no está
+        // conectada, el arranque puede fallar y el health check daría un falso
+        // negativo; conviene abortar antes de detener el servicio actual.
+        resultado.Errores.Add(
+          "Tailscale no respondió correctamente: " + error.Message +
+          ". Conectá Tailscale antes de actualizar.");
       }
     }
 

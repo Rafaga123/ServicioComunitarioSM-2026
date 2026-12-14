@@ -41,6 +41,7 @@ backend/installer/output/
 backend/installer/updater/.build/
 backend/installer/updater/output/
 backend/installer/updater/payload/
+backend/installer/updater/tests/.build/
 
 # ==========================================
 # FRONTEND (Node.js / Vue / Vite)
