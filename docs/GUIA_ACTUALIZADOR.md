@@ -130,17 +130,39 @@ Ejecutar desde la raíz del repo:
 cd C:\ruta\al\repo
 ```
 
-La salida por defecto queda en:
+La salida por defecto de `build_updater.ps1` queda en:
 
 ```text
 backend\installer\updater\output\
 ```
+
+> Nota: `build_release.ps1` (release completo) genera `setup.exe` y además copia
+> el actualizador a `backend\installer\output\`. Para generar solo el
+> actualizador, usa `build_updater.ps1`.
+
+### Resumen rápido
+
+| Caso | Comando base |
+| --- | --- |
+| Solo backend | `-ArmarPayload -OmitirFrontend -Winexe -Version X.Y.Z` |
+| Solo frontend | `-ArmarPayload -Winexe -Version X.Y.Z` |
+| Backend + frontend | `-ArmarPayload -Winexe -Version X.Y.Z` |
+| Cambiaron dependencias Python | agregar `-IncluirWheels` |
+| Solo cambió el actualizador (no la app) | reutilizar `-Manifest ... -Payload ... -Winexe` |
+| Prueba de consola | sin `-Winexe` |
+
+> Regla de oro: si hay duda sobre dependencias, incluye `-IncluirWheels`.
 
 ### 5.1 Cambios solo en backend (Python/API)
 
 No recompila frontend; reutiliza la SPA ya existente en `backend/app/static`.
 
 ```powershell
+# Sin cambios de dependencias Python
+powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\updater\build_updater.ps1 `
+  -ArmarPayload -OmitirFrontend -Winexe -Version X.Y.Z
+
+# Si TAMBIÉN cambiaron dependencias Python (requirements.txt)
 powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\updater\build_updater.ps1 `
   -ArmarPayload -OmitirFrontend -IncluirWheels -Winexe -Version X.Y.Z
 ```
@@ -150,8 +172,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\updater\bu
 Recompila frontend (`npm ci` + `npm run build`) y arma el payload.
 
 ```powershell
+# Sin cambios de dependencias Python
+powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\updater\build_updater.ps1 `
+  -ArmarPayload -Winexe -Version X.Y.Z
+
+# Si TAMBIÉN cambiaron dependencias Python (requirements.txt)
 powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\updater\build_updater.ps1 `
   -ArmarPayload -IncluirWheels -Winexe -Version X.Y.Z
+```
+
+Si ya compilaste el frontend manualmente y `backend/app/static` ya tiene la SPA
+nueva, puedes usar `-OmitirFrontend` para no recompilar:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\updater\build_updater.ps1 `
+  -ArmarPayload -OmitirFrontend -Winexe -Version X.Y.Z
 ```
 
 ### 5.3 Cambios en backend y frontend
@@ -159,6 +194,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\updater\bu
 Mismo comando que frontend: recompila SPA y empaqueta todo.
 
 ```powershell
+# Sin cambios de dependencias Python
+powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\updater\build_updater.ps1 `
+  -ArmarPayload -Winexe -Version X.Y.Z
+
+# Si TAMBIÉN cambiaron dependencias Python (requirements.txt)
 powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\updater\build_updater.ps1 `
   -ArmarPayload -IncluirWheels -Winexe -Version X.Y.Z
 ```
@@ -176,8 +216,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\updater\bu
   -Winexe -Version X.Y.Z
 ```
 
-Si cambió la app o la versión/hashes del paquete, usa los casos 5.1–5.3 para
-regenerar manifiesto y payload.
+Si cambió la app o necesitas regenerar hashes/versión del manifiesto, usa los
+casos 5.1–5.3 para regenerar manifiesto y payload.
 
 ### 5.5 Build de consola (para desarrollo/pruebas)
 
@@ -191,6 +231,13 @@ Genera:
 backend\installer\updater\output\ActualizadorConsola.exe
 ```
 
+Para una consola con payload real embebido (útil para `--simular`):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\updater\build_updater.ps1 `
+  -ArmarPayload -OmitirFrontend -IncluirWheels -Version X.Y.Z
+```
+
 ---
 
 ## 6. Derivados importantes
@@ -200,10 +247,14 @@ backend\installer\updater\output\ActualizadorConsola.exe
 Usar `-IncluirWheels`. El paquete debe incluir wheels offline porque la PC de la
 institución puede no tener internet o no debe depender de PyPI.
 
+Ejemplo (backend cambió y también requirements):
+
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\updater\build_updater.ps1 `
   -ArmarPayload -OmitirFrontend -IncluirWheels -Winexe -Version X.Y.Z
 ```
+
+Si también cambió frontend, quita `-OmitirFrontend`.
 
 Si no existe `backend/installer/payload/wheels`, preparar el entorno de release:
 
@@ -211,7 +262,8 @@ Si no existe `backend/installer/payload/wheels`, preparar el entorno de release:
 powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\build_release.ps1
 ```
 
-`build_release.ps1` también genera el actualizador final.
+`build_release.ps1` también genera el actualizador final (y lo deja en
+`backend/installer/output/`).
 
 ### 6.2 NO cambiaron dependencias Python
 
@@ -251,6 +303,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\updater\bu
 
 Esto actualiza `.build/manifest.json` y `.build/payload.zip` y compila la consola
 (salida por defecto).
+
+### 6.6 Ya existe el payload y solo querés regenerar manifiesto + EXE
+
+Útil si el armado del payload ya terminó pero falló un paso posterior, o si
+quieres recompilar sin rearmar:
+
+```powershell
+$u = (Resolve-Path backend\installer\updater).Path
+powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\updater\build_updater.ps1 `
+  -Payload "$u\.build\payload.zip" `
+  -IncluirWheels -Winexe -Version X.Y.Z
+```
+
+Usa `-IncluirWheels` solo si ese payload fue armado con wheels. Si el payload no
+incluye wheels, no pases `-IncluirWheels`.
 
 ---
 
@@ -460,6 +527,17 @@ probablemente sea de consola y/o sin payload embebido. Para entrega usar:
 
 ```powershell
 ... build_updater.ps1 -ArmarPayload -OmitirFrontend -IncluirWheels -Winexe -Version X.Y.Z
+```
+
+### Error “No existe el payload: ...” con texto largo de npm/vite
+Ocurre si una versión vieja del script capturó la salida de `npm` dentro del
+valor de retorno de PowerShell. Actualiza el repo (el fix redirige `npm` a
+`Out-Host`) o recompila reusando el payload ya generado:
+
+```powershell
+$u = (Resolve-Path backend\installer\updater).Path
+powershell -NoProfile -ExecutionPolicy Bypass -File backend\installer\updater\build_updater.ps1 `
+  -Payload "$u\.build\payload.zip" -IncluirWheels -Winexe -Version X.Y.Z
 ```
 
 ### SmartScreen bloquea el EXE
