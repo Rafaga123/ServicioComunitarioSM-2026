@@ -3,7 +3,13 @@
 ; El payload offline se genera antes con build_release.ps1.
 
 #define AppName "Servicio Comunitario SM"
-#define AppVersion "1.0.0"
+; build_release.ps1 pasa la versión real desde backend/VERSION con /DAppVersion.
+#ifndef AppVersion
+  #define AppVersion "1.0.0"
+#endif
+#ifndef AppCommit
+  #define AppCommit ""
+#endif
 #define AppPublisher "Unidad Educativa Privada Santa Marta"
 #define DefaultDataDir "C:\ServicioComunitario\datos"
 #define ServiceId "servicio-comunitario-sm"
@@ -45,6 +51,7 @@ Name: Spanish; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Registry]
 Root: HKLM; Subkey: Software\ServicioComunitario; ValueType: string; ValueName: DataDir; ValueData: {code:GetDataDir}; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKLM; Subkey: Software\ServicioComunitario; ValueType: string; ValueName: AppDir; ValueData: {app}\app; Flags: uninsdeletevalue uninsdeletekeyifempty
 
 [Files]
 ; El código va directamente en {app}\app (sin un segundo nivel "app").
@@ -214,6 +221,29 @@ begin
   end;
 end;
 
+procedure EscribirVersion(DatosDir: String);
+var
+  Lineas: TStringList;
+  Ruta: String;
+begin
+  Ruta := AddBackslash(DatosDir) + 'version.json';
+  Lineas := TStringList.Create;
+  try
+    Lineas.Add('{');
+    Lineas.Add('  "version": ' + JsonQuote('{#AppVersion}') + ',');
+    Lineas.Add('  "commit": ' + JsonQuote('{#AppCommit}') + ',');
+    Lineas.Add('  "fecha": ' + JsonQuote(GetDateTimeString('yyyy-mm-dd', '-', ':')) + ',');
+    Lineas.Add('  "instalado_en": ' + JsonQuote(GetDateTimeString('yyyy-mm-dd hh:nn:ss', '-', ':')) + ',');
+    Lineas.Add('  "app_dir": ' + JsonQuote(ExpandConstant('{app}\app')) + ',');
+    Lineas.Add('  "datos_dir": ' + JsonQuote(DatosDir) + ',');
+    Lineas.Add('  "origen": "instalador"');
+    Lineas.Add('}');
+    Lineas.SaveToFile(Ruta);
+  finally
+    Lineas.Free;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Codigo: Integer;
@@ -282,6 +312,8 @@ begin
       MsgBox('La configuración inicial falló. Revisá los datos de PostgreSQL.', mbError, MB_OK);
       Abort();
     end;
+
+    EscribirVersion(DatosDir);
 
     if not CopyFile(RutaXmlGenerada, RutaXml, False) then
     begin

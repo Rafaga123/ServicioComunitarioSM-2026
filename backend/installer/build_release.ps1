@@ -3,7 +3,8 @@
 
 param(
   [switch]$OmitirFrontend,
-  [switch]$OmitirCompilacion
+  [switch]$OmitirCompilacion,
+  [switch]$OmitirActualizador
 )
 
 # Este script usa .NET Framework: System.Drawing/GDI+ para el icono y csc.exe
@@ -18,6 +19,7 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
   $reintento = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath)
   if ($OmitirFrontend) { $reintento += '-OmitirFrontend' }
   if ($OmitirCompilacion) { $reintento += '-OmitirCompilacion' }
+  if ($OmitirActualizador) { $reintento += '-OmitirActualizador' }
   Write-Host 'PowerShell detectado: 7+. Relanzando en Windows PowerShell 5.1...'
   & $powershell51 @reintento
   exit $LASTEXITCODE
@@ -263,10 +265,33 @@ function Assert-Payload {
 function Compilar-Setup {
   $iscc = Get-Iscc
   New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
-  Write-Host 'Compilando setup.exe...'
-  & $iscc (Join-Path $InstallerDir 'servicio-comunitario.iss')
+  $version = (Get-Content (Join-Path $BackendDir 'VERSION') -Raw).Trim()
+  $commit = ''
+  try { $commit = (& git -C $RepoRoot rev-parse --short HEAD 2>$null | Out-String).Trim() } catch { }
+  Write-Host "Compilando setup.exe (versión $version)..."
+  & $iscc "/DAppVersion=$version" "/DAppCommit=$commit" (Join-Path $InstallerDir 'servicio-comunitario.iss')
   if ($LASTEXITCODE -ne 0) { throw 'ISCC falló.' }
   Write-Host "Listo: $(Join-Path $OutputDir 'setup.exe')"
+}
+
+function Compilar-Actualizador {
+  if ($OmitirActualizador) { return }
+
+  $version = (Get-Content (Join-Path $BackendDir 'VERSION') -Raw).Trim()
+  $script = Join-Path $InstallerDir 'updater\build_updater.ps1'
+  Write-Host "Compilando actualizador de un solo archivo (versión $version)..."
+  & $script -ArmarPayload -OmitirFrontend -IncluirWheels -Winexe -Version $version
+  if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación del actualizador.' }
+
+  $exe = Join-Path $InstallerDir "updater\output\Actualizar-ServicioComunitario-$version.exe"
+  if (-not (Test-Path $exe)) {
+    throw "No se generó el actualizador: $exe"
+  }
+
+  New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+  $destino = Join-Path $OutputDir "Actualizar-ServicioComunitario-$version.exe"
+  Copy-Item $exe $destino -Force
+  Write-Host "Listo: $destino"
 }
 
 Write-Host '== Fase B: payload e instalador =='
@@ -279,3 +304,4 @@ New-BandejaExe
 Assert-Payload
 Limpiar-PyCache
 if (-not $OmitirCompilacion) { Compilar-Setup }
+Compilar-Actualizador

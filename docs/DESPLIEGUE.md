@@ -141,13 +141,20 @@ Los SHA256 esperados de Python, WinSW e Inno Setup están en `backend/installer/
 
 ```text
 backend/installer/output/setup.exe
+backend/installer/output/Actualizar-ServicioComunitario-<versión>.exe
 ```
 
-Para iterar sin recompilar el frontend o sin llamar a Inno Setup:
+El segundo es el actualizador de un solo archivo que se entrega a la institución
+para las actualizaciones normales (ver [`ACTUALIZACIONES.md`](ACTUALIZACIONES.md)).
+Se compila con los wheels y el payload embebidos.
+
+Para iterar sin recompilar el frontend, sin llamar a Inno Setup o sin generar el
+actualizador:
 
 ```powershell
 ...build_release.ps1 -OmitirFrontend
 ...build_release.ps1 -OmitirCompilacion
+...build_release.ps1 -OmitirActualizador
 ```
 
 `installer/payload`, `installer/_downloads`, `installer/output` y `app/static` están ignorados por Git.
@@ -190,6 +197,7 @@ Antes de cargar conviene detener el servicio y tener una copia de seguridad de l
 ## Actualizaciones y desinstalación
 
 - Al volver a ejecutar `setup.exe`, se detiene el servicio, se reemplaza el código y la SPA, y se conserva la carpeta de datos. El `.env` y sus secretos no se sobrescriben; si ya existe un administrador, no se crea otro.
+- El instalador registra `HKLM\Software\ServicioComunitario\AppDir` y escribe `{datos}\version.json` para que el actualizador encuentre la instalación y sepa qué versión hay. Una actualización normal nunca reescribe esos valores por fuera del actualizador.
 - El menú *Estado del servicio* abre `services.msc`; el nombre del servicio es `servicio-comunitario-sm`.
 - El acceso directo **Servicio Comunitario** del escritorio inicia el servicio si está detenido (por ejemplo, después de *Salir* en la bandeja) y luego abre la URL. Así se puede volver a abrir el sistema sin reiniciar sesión.
 - Al desinstalar se detiene y quita el servicio. Se pregunta si además se debe borrar la carpeta de datos (incluye `.env`, PDFs y adjuntos).
