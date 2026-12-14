@@ -37,6 +37,11 @@ backend/installer/payload/
 backend/installer/_downloads/
 backend/installer/output/
 
+# Generado por installer/updater/build_updater.ps1 (no versionar)
+backend/installer/updater/.build/
+backend/installer/updater/output/
+backend/installer/updater/payload/
+
 # ==========================================
 # FRONTEND (Node.js / Vue / Vite)
 # ==========================================
