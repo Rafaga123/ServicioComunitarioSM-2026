@@ -103,9 +103,9 @@ function New-FrontendBuild {
   Push-Location $frontend
   try {
     Write-Host 'Compilando frontend...'
-    & npm ci 2>&1 | Out-Host
+    & npm ci | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'npm ci falló.' }
-    & npm run build 2>&1 | Out-Host
+    & npm run build | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'npm run build falló.' }
   }
   finally {
