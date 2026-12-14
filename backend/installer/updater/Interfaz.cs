@@ -312,9 +312,41 @@ namespace ServicioComunitario.Actualizador
       else
       {
         Escribir("");
-        Escribir("No se puede actualizar hasta corregir los errores.");
+        var sinInstalacion = PareceEquipoSinInstalacion(resultado.Verificacion);
+        if (sinInstalacion)
+        {
+          Escribir("Este equipo no tiene instalado Servicio Comunitario SM.");
+          Escribir("El actualizador debe ejecutarse en la PC de la institución,");
+          Escribir("donde el sistema ya está funcionando.");
+        }
+        else
+        {
+          Escribir("No se puede actualizar hasta corregir los errores.");
+        }
         CambiarEstado(Estado.Error);
+        if (sinInstalacion)
+          _lblEstado.Text = "Sistema no instalado en este equipo";
       }
+    }
+
+    private static bool PareceEquipoSinInstalacion(ResultadoVerificacion verificacion)
+    {
+      if (verificacion == null) return false;
+
+      var sinAplicacion = false;
+      var sinServicio = false;
+      foreach (var error in verificacion.Errores)
+      {
+        if (error.IndexOf("No se encontró la carpeta de la aplicación",
+              StringComparison.OrdinalIgnoreCase) >= 0)
+          sinAplicacion = true;
+
+        if (error.IndexOf("No existe el servicio de Windows",
+              StringComparison.OrdinalIgnoreCase) >= 0)
+          sinServicio = true;
+      }
+
+      return sinAplicacion && sinServicio;
     }
 
     private void ImprimirVerificacion(ResultadoVerificacion verificacion)
