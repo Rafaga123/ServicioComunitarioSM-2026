@@ -34,6 +34,7 @@ from app.models.db import (
   Secciones,
   Usuarios,
 )
+from app.models.enums import EspecialidadCoordinador as es
 from app.models.session import create_db_tables, engine
 from app.utils.security import obtener_hash_clave
 from scripts.sembrar_horarios import sembrar_horarios_desde_json
@@ -44,11 +45,16 @@ RUTA_JSON = RUTA_NOMINAS / "horarios_liceo_2026.json"
 CLAVE_PRUEBA_DEFECTO = "Prueba123*"
 
 USUARIOS_PRUEBA = (
-  ("admin_prueba", en.RolesUsuario.administrador, None),
-  ("secretaria_liceo", en.RolesUsuario.secretaria, en.NivelEducativo.liceo),
-  ("secretaria_escuela", en.RolesUsuario.secretaria, en.NivelEducativo.escuela),
-  ("coordinador_escuela", en.RolesUsuario.coordinador, en.NivelEducativo.escuela),
-  ("coordinador_liceo", en.RolesUsuario.coordinador, en.NivelEducativo.liceo),
+  ("admin_prueba", en.RolesUsuario.administrador, None, None),
+  ("secretaria_liceo", en.RolesUsuario.secretaria, en.NivelEducativo.liceo, None),
+  ("secretaria_escuela", en.RolesUsuario.secretaria, en.NivelEducativo.escuela, None),
+  ("coordinador_escuela", en.RolesUsuario.coordinador, en.NivelEducativo.escuela, None),
+  (
+    "coordinador_liceo",
+    en.RolesUsuario.coordinador,
+    en.NivelEducativo.liceo,
+    es.academico,
+  ),
 )
 
 
@@ -228,7 +234,7 @@ def reclasificar_docentes_sin_materias(session: Session) -> dict[str, int]:
 
 def crear_usuarios_prueba(session: Session, clave: str) -> dict[str, int]:
   contadores = {"creados": 0, "existentes": 0}
-  for nombre, rol, nivel in USUARIOS_PRUEBA:
+  for nombre, rol, nivel, especialidad in USUARIOS_PRUEBA:
     existente = session.exec(
       select(Usuarios).where(
         Usuarios.nombre == nombre,
@@ -245,6 +251,7 @@ def crear_usuarios_prueba(session: Session, clave: str) -> dict[str, int]:
         clave=obtener_hash_clave(clave),
         rol=rol,
         nivel=nivel,
+        especialidad=especialidad,
       )
     )
     contadores["creados"] += 1
