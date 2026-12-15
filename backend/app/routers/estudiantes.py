@@ -1,4 +1,4 @@
-"""Gestiona estudiantes, su ubicación académica y el autocompletado por cédula."""
+﻿"""Gestiona estudiantes, su ubicación académica y el autocompletado por cédula."""
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import selectinload
@@ -117,7 +117,8 @@ def registrar_estudiante(
 ):
   """Inscribe un estudiante en una sección."""
   statement = select(Estudiantes).where(
-    Estudiantes.cedula_estudiantil == estudiante_in.cedula_estudiantil
+    Estudiantes.cedula_estudiantil == estudiante_in.cedula_estudiantil,
+    Estudiantes.fecha_eliminacion.is_(None),
   )
 
   if session.exec(statement).first():
@@ -266,7 +267,9 @@ def actualizar_estudiante(
     and estudiante_in.cedula_estudiantil != estudiante_db.cedula_estudiantil
   ):
     statement = select(Estudiantes).where(
-      Estudiantes.cedula_estudiantil == estudiante_in.cedula_estudiantil
+      Estudiantes.cedula_estudiantil == estudiante_in.cedula_estudiantil,
+      Estudiantes.fecha_eliminacion.is_(None),
+      Estudiantes.id != estudiante_db.id,
     )
     if session.exec(statement).first():
       raise HTTPException(

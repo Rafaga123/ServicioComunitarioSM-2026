@@ -1,4 +1,4 @@
-"""Expone el resumen académico, los periodos lectivos y el cierre de año."""
+﻿"""Expone el resumen académico, los periodos lectivos y el cierre de año."""
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func
@@ -24,6 +24,8 @@ from app.models.schemas import (
   PeticionCierreAnio,
   PeticionPeriodoLectivo,
   PeticionResumenGestion,
+  PeticionResumenPromocion,
+  PeticionResumenPromocionGrado,
   SolicitudCierreAnio,
 )
 from app.models.session import get_session
@@ -370,9 +372,6 @@ def actualizar_periodo(
     for otro in otros:
       otro.activo = False
 
-  for campo, valor in datos.items():
-    setattr(periodo, campo, valor)
-
   registrar_auditoria(
     session,
     usuario_actual.id,
@@ -425,6 +424,71 @@ def obtener_resumen_gestion(
     horarios=_contar_horarios(session, nivel, periodo_lectivo),
     pases=_contar_pases(session, nivel, periodo_lectivo),
     reportes=_contar_reportes(session, nivel, periodo_lectivo),
+  )
+
+
+@router.get(
+  "/promocion/{nivel}/resumen",
+  response_model=PeticionResumenPromocion,
+)
+def obtener_resumen_promocion(
+  nivel: NivelEducativo,
+  periodo: int | None = None,
+  session: Session = Depends(get_session),
+  usuario_actual: Usuarios = Depends(requerir_academico),
+):
+  """Devuelve el resumen de estudiantes activos por grado para el cierre."""
+  validar_acceso_nivel(usuario_actual, nivel)
+  periodo_lectivo = periodo_lectivo_efectivo(session, periodo, nivel)
+
+  if periodo_lectivo is None:
+    raise HTTPException(
+      status_code=status.HTTP_400_BAD_REQUEST,
+      detail="No hay un periodo lectivo activo para este nivel",
+    )
+
+  consulta = (
+    select(
+      Grados.id,
+      Grados.numero,
+      Grados.nombre,
+      func.count(Estudiantes.id).label("estudiantes"),
+    )
+    .select_from(Grados)
+    .outerjoin(Secciones, (Secciones.id_grado == Grados.id) & (Secciones.fecha_eliminacion.is_(None)) & (Secciones.periodo_lectivo == periodo_lectivo))
+    .outerjoin(
+      Estudiantes,
+      (Estudiantes.id_seccion == Secciones.id)
+      & (Estudiantes.fecha_eliminacion.is_(None))
+      & (Estudiantes.fecha_egreso.is_(None)),
+    )
+    .where(
+      Grados.nivel == nivel,
+      Grados.fecha_eliminacion.is_(None),
+    )
+    .group_by(Grados.id, Grados.numero, Grados.nombre)
+    .order_by(Grados.numero)
+  )
+
+  filas = session.exec(consulta).all()
+  grados = [
+    PeticionResumenPromocionGrado(
+      id=fila[0],
+      numero=fila[1],
+      nombre=fila[2],
+      estudiantes=int(fila[3] or 0),
+    )
+    for fila in filas
+  ]
+  grado_terminal = max(grados, key=lambda grado: grado.numero) if grados else None
+
+  return PeticionResumenPromocion(
+    nivel=nivel,
+    periodo_lectivo=periodo_lectivo,
+    total_estudiantes=sum(grado.estudiantes for grado in grados),
+    grado_terminal_numero=grado_terminal.numero if grado_terminal else None,
+    grado_terminal_nombre=grado_terminal.nombre if grado_terminal else None,
+    grados=grados,
   )
 
 
@@ -482,7 +546,7 @@ def cerrar_anio_escuela(
   session: Session = Depends(get_session),
   usuario_actual: Usuarios = Depends(requerir_academico),
 ):
-  """Cierra Escuela: promueve a 6to Grado a 1er Año de Liceo."""
+  """Cierra Escuela: los estudiantes de 6to Grado egresan y se eliminan."""
   return _cerrar_nivel(NivelEducativo.escuela, peticion, session, usuario_actual)
 
 

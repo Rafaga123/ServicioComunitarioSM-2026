@@ -69,6 +69,7 @@ import EstudiantesTabla from '@/components/gestion-academica/EstudiantesTabla.vu
 import AsignaturasTabla from '@/components/gestion-academica/AsignaturasTabla.vue'
 import DocentesTabla from '@/components/gestion-academica/DocentesTabla.vue'
 import HorarioGrilla from '@/components/gestion-academica/HorarioGrilla.vue'
+import PeriodosPanel from '@/components/gestion-academica/PeriodosPanel.vue'
 import {
   exportarListadoGeneral,
   exportarListadoHorarios,
@@ -124,7 +125,8 @@ const tabs = [
   { id: 'representantes', label: 'Representantes', nuevo: 'Nuevo representante', singular: 'representante' },
   { id: 'asignaturas', label: 'Asignaturas', nuevo: 'Nueva asignatura', singular: 'asignatura' },
   { id: 'docentes', label: 'Docentes', nuevo: 'Nuevo docente', singular: 'docente' },
-  { id: 'horarios', label: 'Horarios', nuevo: 'Nuevo horario', singular: 'horario' },
+  { id: 'horarios', label: 'Horarios', nuevo: 'Nuevo horario', singular: 'horario' },,
+  { id: 'periodos', label: 'Períodos', nuevo: 'Nuevo período', singular: 'período', soloAdmin: true },
 ]
 
 // Asignaturas y horarios son datos de Liceo. Cualquier cuenta de Escuela
@@ -133,11 +135,16 @@ const tabs = [
 const esNivelEscuela = computed(
   () => !esAdministrador.value && nivelActual.value === NIVELES.ESCUELA,
 )
-const tabsVisibles = computed(() =>
-  esNivelEscuela.value
-    ? tabs.filter((t) => t.id !== 'asignaturas' && t.id !== 'horarios')
-    : tabs,
-)
+const tabsVisibles = computed(() => {
+  let lista = tabs
+  if (esNivelEscuela.value) {
+    lista = lista.filter((t) => t.id !== 'asignaturas' && t.id !== 'horarios')
+  }
+  if (!esAdministrador.value) {
+    lista = lista.filter((t) => !t.soloAdmin)
+  }
+  return lista
+})
 
 // Navegación con flechas/Home/End entre pestañas (patrón ARIA de tablist).
 const moverTab = (evento, id) => {
@@ -184,7 +191,7 @@ const tabActual = computed(() => tabsVisibles.value.find((t) => t.id === tab.val
 // período lectivo en el backend. Se deshabilita el selector superior en ambas
 // pestañas manteniendo el período seleccionado en memoria para las insignias.
 const periodoDeshabilitado = computed(
-  () => tab.value === 'docentes' || tab.value === 'representantes',
+  () => tab.value === 'docentes' || tab.value === 'representantes' || tab.value === 'periodos',
 )
 
 // ───────────── Datos ─────────────
@@ -1038,6 +1045,7 @@ watch(nivelFiltro, () => {
 })
 
 const totalTab = (id) => {
+  if (id === 'periodos') return 0
   const conteo = id === 'horarios' && resumen.liceo ? resumen.liceo : resumen.datos
   if (conteo && Object.prototype.hasOwnProperty.call(conteo, id)) return conteo[id]
   if (id === 'secciones') return seccionesApi.total
@@ -2071,7 +2079,7 @@ const focoAnillo =
           </button>
 
           <button
-            v-if="puedeGestionar && tab !== 'horarios'"
+            v-if="puedeGestionar && tab !== 'horarios' && tab !== 'periodos'"
             type="button"
             :class="btnP"
             @click="abrirNuevo"

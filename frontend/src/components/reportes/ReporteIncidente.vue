@@ -1094,17 +1094,9 @@ const focoAnillo =
                 <p
                   v-if="estudiante && docenteDerivado.aviso && !docenteDerivado.cargando"
                   role="status"
-                  class="mt-2.5 flex flex-wrap items-center gap-2 border-t border-line-soft pt-2 text-[12px] font-medium text-warn"
+                  class="mt-2.5 border-t border-line-soft pt-2 text-[12px] font-medium text-warn"
                 >
-                  <span>{{ docenteDerivado.aviso }}</span>
-                  <button
-                    type="button"
-                    class="font-semibold text-accent underline underline-offset-2"
-                    :class="focoAnillo"
-                    @click="resolverDocente"
-                  >
-                    Reintentar
-                  </button>
+                  {{ docenteDerivado.aviso }}
                 </p>
               </div>
             </div>

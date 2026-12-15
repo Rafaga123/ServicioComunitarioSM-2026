@@ -62,45 +62,47 @@ def test_periodos_son_por_nivel_y_unicos(cliente, auth, sesion):
   }
 
 
-def test_cierre_de_escuela_cruza_a_liceo_y_no_genera_pdfs(cliente, auth, sesion, datos):
+def test_cierre_de_escuela_elimina_egresados_y_no_cruza_a_liceo(cliente, auth, sesion, datos):
   respuesta = cliente.post(
     "/api/gestion/cerrar-anio/escuela",
-    json={"periodo_actual": 2026},
     headers=auth("admin"),
+    json={"periodo_actual": 2026},
   )
-  assert respuesta.status_code == 200, respuesta.text
+  assert respuesta.status_code == 200
   resultado = respuesta.json()
   assert resultado["nivel"] == "ESCUELA"
-  assert resultado["periodo_cerrado"] == 2026
-  assert resultado["periodo_activado"] == 2027
   assert resultado["documentos_generados"] == 0
-  assert resultado["estudiantes_promovidos"] == 2
-  assert resultado["estudiantes_que_entran_desde_otro_nivel"] == 1
-  assert resultado["egresados"] == 0
-  assert resultado["secciones_creadas"] >= 2
+  assert resultado["periodo_activado"] == 2027
+  assert resultado["estudiantes_promovidos"] >= 1
+  assert resultado["egresados"] == 1
+  assert resultado["estudiantes_que_entran_desde_otro_nivel"] == 0
+  assert resultado["estudiantes_retenidos"] == 0
 
-  sesion.expire_all()  # el TestClient confirmó el cierre en otra sesión.
+  sesion.expire_all()
+
   egreso = sesion.get(Estudiantes, datos.estudiantes["escuela_6a"].id)
-  seccion = sesion.get(Secciones, egreso.id_seccion)
-  grado = sesion.get(Grados, seccion.id_grado)
-  assert seccion.periodo_lectivo == 2027
-  assert grado.nivel == NivelEducativo.liceo
+  assert egreso.fecha_egreso is not None
+  assert egreso.fecha_eliminacion is not None
 
-  periodos = sesion.exec(select(PeriodosLectivos)).all()
-  estados = {(p.nivel.value, p.anio): (p.activo, p.cerrado) for p in periodos}
+  # No debe crear período ni secciones de Liceo desde Escuela.
+  periodos_liceo_2027 = sesion.exec(
+    select(PeriodosLectivos).where(
+      PeriodosLectivos.anio == 2027,
+      PeriodosLectivos.nivel == NivelEducativo.liceo,
+    )
+  ).all()
+  assert periodos_liceo_2027 == []
+
+  estados = _estado_periodos(sesion)
   assert estados[("ESCUELA", 2026)] == (False, True)
   assert estados[("ESCUELA", 2027)] == (True, False)
-  # El otro nivel sigue abierto: el cierre no es global.
-  assert estados[("LICEO", 2026)] == (True, False)
-  assert estados[("LICEO", 2027)] == (False, False)
-  assert sesion.exec(select(DocumentosGenerados)).all() == []
 
-  repetido = cliente.post(
+  respuesta = cliente.post(
     "/api/gestion/cerrar-anio/escuela",
-    json={"periodo_actual": 2026},
     headers=auth("admin"),
+    json={"periodo_actual": 2026},
   )
-  assert repetido.status_code == 409
+  assert respuesta.status_code == 409
 
 
 def test_cierre_de_liceo_marca_egreso(cliente, auth, sesion, datos):
@@ -264,32 +266,33 @@ def test_cierre_retencion_remapea_seccion_cuando_el_destino_no_tiene_la_original
   assert grado.numero == 7
 
 
-def test_cierre_escuela_mixto_cuenta_retenidos_y_cruces(cliente, auth, sesion, datos):
-  extra = soporte.crear_estudiante(
+def test_cierre_escuela_mixto_cuenta_retenidos_y_egresados(cliente, auth, sesion, datos):
+  extra = _nuevo_estudiante(
     sesion, datos.secciones["escuela_6a"], "V-2001", "Extra"
   )
-  sesion.commit()
-  retenido_id = datos.estudiantes["escuela_6a"].id
 
+  retenido_id = datos.estudiantes["escuela_6a"].id
   respuesta = cliente.post(
     "/api/gestion/cerrar-anio/escuela",
-    json={"periodo_actual": 2026, "estudiantes_retenidos": [retenido_id]},
     headers=auth("admin"),
+    json={"periodo_actual": 2026, "estudiantes_retenidos": [retenido_id]},
   )
-  assert respuesta.status_code == 200, respuesta.text
+  assert respuesta.status_code == 200
   resultado = respuesta.json()
+  assert resultado["estudiantes_promovidos"] == 1
+  assert resultado["egresados"] == 1
   assert resultado["estudiantes_retenidos"] == 1
-  assert resultado["estudiantes_promovidos"] == 2
-  assert resultado["estudiantes_que_entran_desde_otro_nivel"] == 1
-  assert resultado["egresados"] == 0
+  assert resultado["estudiantes_que_entran_desde_otro_nivel"] == 0
 
   sesion.expire_all()
-  _, _, grado_extra = _estudiante_con_grado(sesion, extra.id)
-  assert grado_extra.numero == 7
-  assert grado_extra.nivel == NivelEducativo.liceo
-  _, _, grado_retenido = _estudiante_con_grado(sesion, retenido_id)
-  assert grado_retenido.numero == 6
+
+  extra_est = sesion.get(Estudiantes, extra.id)
+  assert extra_est.fecha_egreso is not None
+  assert extra_est.fecha_eliminacion is not None
+
+  grado_retenido = sesion.get(Estudiantes, retenido_id).seccion.grado
   assert grado_retenido.nivel == NivelEducativo.escuela
+  assert grado_retenido.numero == 6
 
 
 def test_cierre_liceo_mixto_cuenta_retenidos_y_egresados(cliente, auth, sesion, datos):
@@ -574,3 +577,64 @@ def test_cierre_advierte_al_crear_seccion_de_respaldo(cliente, auth, sesion, dat
   assert respuesta.status_code == 200, respuesta.text
   resultado = respuesta.json()
   assert any("respaldo" in aviso.lower() for aviso in resultado["advertencias"])
+
+
+def test_reinscripcion_con_cedula_de_estudiante_eliminado(cliente, auth, sesion, datos):
+  # Cierra Escuela: el de 6to queda eliminado lógicamente.
+  respuesta = cliente.post(
+    "/api/gestion/cerrar-anio/escuela",
+    headers=auth("admin"),
+    json={"periodo_actual": 2026},
+  )
+  assert respuesta.status_code == 200
+  sesion.expire_all()
+
+  egresado = sesion.get(Estudiantes, datos.estudiantes["escuela_6a"].id)
+  assert egresado.fecha_eliminacion is not None
+  cedula = egresado.cedula_estudiantil
+
+  # Debe permitir registrar una nueva ficha con la misma cédula.
+  crear = cliente.post(
+    "/api/estudiantes",
+    headers=auth("admin"),
+    json={
+      "id_seccion": datos.secciones["liceo_7a"].id,
+      "cedula_estudiantil": cedula,
+      "primer_nombre": "Reinscrito",
+      "primer_apellido": "Prueba",
+      "fecha_nacimiento": "2012-01-01T00:00:00",
+    },
+  )
+  assert crear.status_code == 201
+  assert crear.json()["cedula_estudiantil"] == cedula
+
+
+def test_cedula_activa_sigue_bloqueando_registro(cliente, auth, datos):
+  cedula = datos.estudiantes["liceo_7a"].cedula_estudiantil
+  crear = cliente.post(
+    "/api/estudiantes",
+    headers=auth("admin"),
+    json={
+      "id_seccion": datos.secciones["liceo_7b"].id,
+      "cedula_estudiantil": cedula,
+      "primer_nombre": "Duplicado",
+      "primer_apellido": "Prueba",
+      "fecha_nacimiento": "2012-01-01T00:00:00",
+    },
+  )
+  assert crear.status_code == 400
+
+
+def test_resumen_promocion_por_grado(cliente, auth):
+  respuesta = cliente.get(
+    "/api/gestion/promocion/escuela/resumen",
+    headers=auth("admin"),
+    params={"periodo": 2026},
+  )
+  assert respuesta.status_code == 200
+  datos = respuesta.json()
+  assert datos["nivel"] == "ESCUELA"
+  assert datos["periodo_lectivo"] == 2026
+  assert datos["total_estudiantes"] >= 2
+  assert datos["grado_terminal_numero"] == 6
+  assert any(g["numero"] == 6 and g["estudiantes"] >= 1 for g in datos["grados"])

@@ -1333,13 +1333,6 @@ onBeforeUnmount(() => {
                       <p class="mt-0.5 text-[13px] text-ink-soft">
                         El pase se puede registrar sin asignatura ni docente.
                       </p>
-                      <button
-                        type="button"
-                        class="mt-1 text-[13px] font-semibold text-accent underline-offset-2 hover:underline"
-                        @click="resolverAsignacion"
-                      >
-                        Reintentar
-                      </button>
                     </template>
                     <p v-else-if="estudiante.nivel === 'ESCUELA'" class="text-[13px] text-ink-soft">
                       La sección no tiene docente titular; el pase se registrará sin docente.
@@ -1775,14 +1768,6 @@ onBeforeUnmount(() => {
                           No se pudo cargar el historial
                         </p>
                         <p class="mt-1 text-[13px] leading-5 text-ink-muted">{{ api.error }}</p>
-                        <button
-                          type="button"
-                          :class="btnSecundario"
-                          class="mt-4"
-                          @click="refrescarHistorial"
-                        >
-                          Reintentar
-                        </button>
                       </template>
                       <template v-else-if="hayFiltrosHistorial">
                         <p class="text-[15px] font-semibold text-ink">
@@ -2225,13 +2210,6 @@ onBeforeUnmount(() => {
                     <p class="mt-0.5 text-[13px] text-ink-soft">
                       El pase se puede guardar sin asignatura ni docente.
                     </p>
-                    <button
-                      type="button"
-                      class="mt-1 text-[13px] font-semibold text-accent underline-offset-2 hover:underline"
-                      @click="derivadorEdicion.resolver"
-                    >
-                      Reintentar
-                    </button>
                   </template>
                   <p
                     v-else-if="edicion.estudiante?.nivel === 'ESCUELA'"

@@ -1,4 +1,4 @@
-"""Declara los contratos de entrada y salida de los endpoints."""
+﻿"""Declara los contratos de entrada y salida de los endpoints."""
 
 from datetime import datetime, time
 
@@ -666,6 +666,26 @@ class PeticionCierreAnio(SQLModel):
   asignaturas_creadas: int
   estudiantes_que_entran_desde_otro_nivel: int = 0
   advertencias: list[str] = []
+
+
+class PeticionResumenPromocionGrado(SQLModel):
+  """Conteo de estudiantes activos de un grado para la vista de cierre."""
+
+  id: int
+  numero: int
+  nombre: str
+  estudiantes: int
+
+
+class PeticionResumenPromocion(SQLModel):
+  """Resumen por grado para revisar un cierre antes de ejecutarlo."""
+
+  nivel: en.NivelEducativo
+  periodo_lectivo: int
+  total_estudiantes: int
+  grado_terminal_numero: int | None = None
+  grado_terminal_nombre: str | None = None
+  grados: list[PeticionResumenPromocionGrado] = Field(default_factory=list)
 
 
 class SolicitudListado(SQLModel):

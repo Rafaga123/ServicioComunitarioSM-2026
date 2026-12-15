@@ -1,20 +1,12 @@
-// Cierre de año y promoción por nivel.
+﻿// Cierre de año y promoción por nivel.
 //
-// No hay endpoints de "cascada" ni de reasignación: el backend ejecuta el
-// cierre completo de una sola vez.
-//
-//   GET  /gestion/periodos/activo?nivel= -> PeticionPeriodoLectivo | null
-//   POST /gestion/cerrar-anio/escuela    -> PeticionCierreAnio
-//   POST /gestion/cerrar-anio/liceo      -> PeticionCierreAnio
-//   Body: { periodo_actual, periodo_siguiente?, estudiantes_retenidos? }
+//   GET  /gestion/periodos/activo?nivel=          -> PeticionPeriodoLectivo | null
+//   GET  /gestion/promocion/{nivel}/resumen?...   -> resumen por grado
+//   POST /gestion/cerrar-anio/escuela              -> PeticionCierreAnio
+//   POST /gestion/cerrar-anio/liceo                -> PeticionCierreAnio
 //
 // `estudiantes_retenidos` son IDs de estudiantes activos del nivel y período
-// que repiten el mismo grado. La sección se resuelve en el backend: reutiliza
-// la misma letra si existe o asigna la sección con menos estudiantes. Viene
-// vacío por defecto, así que el body anterior sigue siendo válido.
-//
-// Ante un 409 (el período ya estaba cerrado o lo cerró otra solicitud) hay que
-// recargar los períodos; no se reintenta automáticamente.
+// que repiten el mismo grado. Viene vacío por defecto.
 import { apiFetch } from './api'
 import { obtenerPeriodoActivo } from './periodos'
 
@@ -22,12 +14,14 @@ export const NIVELES_CIERRE = Object.freeze([
   {
     valor: 'ESCUELA',
     etiqueta: 'Escuela',
-    descripcion: 'Promueve 6to Grado a 1er Año de Liceo y egresa a quien corresponda.',
+    descripcion:
+      'Promueve 1.º a 5.º grado al siguiente grado. Los estudiantes de 6.º Grado egresan y se eliminan del sistema.',
   },
   {
     valor: 'LICEO',
     etiqueta: 'Liceo',
-    descripcion: 'Promueve al resto de los años y egresa a 5to Año.',
+    descripcion:
+      'Promueve 1.º a 4.º año al siguiente año. Los estudiantes de 5.º Año egresan.',
   },
 ])
 
@@ -39,14 +33,26 @@ export const etiquetaPeriodo = (anio) =>
 
 export const periodoActivo = (nivel) => obtenerPeriodoActivo({ nivel })
 
+export async function resumenPromocion(nivel, periodo) {
+  const ruta = `/gestion/promocion/${nivel.toLowerCase()}/resumen`
+  const datos = await apiFetch(ruta, { params: { periodo } })
+  return {
+    nivel: datos.nivel,
+    periodoLectivo: datos.periodo_lectivo,
+    totalEstudiantes: datos.total_estudiantes ?? 0,
+    gradoTerminalNumero: datos.grado_terminal_numero ?? null,
+    gradoTerminalNombre: datos.grado_terminal_nombre ?? null,
+    grados: (datos.grados ?? []).map((grado) => ({
+      id: grado.id,
+      numero: grado.numero,
+      nombre: grado.nombre,
+      estudiantes: grado.estudiantes ?? 0,
+    })),
+  }
+}
+
 /**
  * Cierra el nivel indicado con el período activo que se le pasa.
- *
- * @param {'ESCUELA'|'LICEO'} nivel
- * @param {number} periodoActual
- * @param {object} [opciones]
- * @param {number|null} [opciones.periodoSiguiente] Por defecto, periodoActual + 1.
- * @param {number[]} [opciones.estudiantesRetenidos] IDs que repiten el mismo grado.
  */
 export function cerrarAnio(
   nivel,

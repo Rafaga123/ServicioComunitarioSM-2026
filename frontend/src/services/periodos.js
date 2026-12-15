@@ -1,12 +1,9 @@
-// Servicio del período lectivo activo.
+﻿// Servicio del período lectivo.
 //
-//   GET /gestion/periodos?nivel=         -> PeticionPeriodoLectivo[] (solo ADMIN)
-//   GET /gestion/periodos/activo?nivel=  -> PeticionPeriodoLectivo | null (lectura de gestión)
-//
-// Los formularios necesitan el año activo para crear la sección de un
-// estudiante cuando todavía no existe (grado + letra + período). La vista de
-// secciones permite elegir entre todos los períodos cuando el backend lo
-// autoriza; si no, se trabaja solo con el activo.
+//   GET   /gestion/periodos?nivel=         -> PeticionPeriodoLectivo[] (solo ADMIN)
+//   GET   /gestion/periodos/activo?nivel=  -> PeticionPeriodoLectivo | null
+//   POST  /gestion/periodos                -> PeticionPeriodoLectivo (solo ADMIN)
+//   PATCH /gestion/periodos/{id}           -> PeticionPeriodoLectivo (solo ADMIN)
 import { apiFetch } from './api'
 
 const aPeriodo = (periodo) => ({
@@ -31,4 +28,20 @@ export async function obtenerPeriodoActivo({ nivel } = {}) {
     params: { nivel: nivel || undefined },
   })
   return periodo ? aPeriodo(periodo) : null
+}
+
+export async function crearPeriodo({ anio, nivel, activo = false }) {
+  const periodo = await apiFetch('/gestion/periodos', {
+    method: 'POST',
+    body: { anio: Number(anio), nivel, activo: Boolean(activo) },
+  })
+  return aPeriodo(periodo)
+}
+
+export async function actualizarPeriodo(id, datos) {
+  const periodo = await apiFetch(`/gestion/periodos/${id}`, {
+    method: 'PATCH',
+    body: datos,
+  })
+  return aPeriodo(periodo)
 }

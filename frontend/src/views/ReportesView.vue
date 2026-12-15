@@ -722,13 +722,6 @@ const focoAnillo =
         class="mt-4 flex flex-wrap items-start justify-between gap-3 rounded-r-tag border-l-[3px] border-error bg-error-soft px-4 py-3 text-[14px] leading-5 text-error"
       >
         <p><span class="font-semibold">Error de operación.</span> {{ error }}</p>
-        <button
-          type="button"
-          class="shrink-0 text-[13px] font-semibold underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-error"
-          @click="cargarReportes"
-        >
-          Reintentar
-        </button>
       </div>
 
       <div

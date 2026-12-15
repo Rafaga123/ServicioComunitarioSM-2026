@@ -431,7 +431,7 @@ export const MODULOS_AYUDA = [
     ruta: 'gestion-academica',
     nombre: 'Gestión Académica',
     descripcion:
-      'Administra secciones, estudiantes, representantes, docentes, asignaturas y horarios del colegio.',
+      'Administra secciones, estudiantes, representantes, docentes, asignaturas, horarios y períodos lectivos del colegio.',
     procesos: [
       {
         id: 'gestion-consultar',
@@ -439,7 +439,7 @@ export const MODULOS_AYUDA = [
         resumen:
           'El módulo se organiza en pestañas y cada una muestra un tipo de registro.',
         pasos: [
-          'Entra a «Gestión Académica». Verás las pestañas Secciones, Estudiantes, Representantes y Docentes; si trabajas con Liceo o administras ambos niveles, también Asignaturas y Horarios.',
+          'Entra a «Gestión Académica». Verás las pestañas Secciones, Estudiantes, Representantes y Docentes; si trabajas con Liceo o administras ambos niveles, también Asignaturas y Horarios. Si eres administrador, además verás Períodos.',
           'Elige la pestaña que necesitas. El número junto al nombre indica cuántos registros hay.',
           'Usa el buscador para encontrar por nombre, cédula o descripción según la pestaña.',
           'Ajusta el año, la sección, el período o la cantidad por página según la pestaña; el administrador también puede elegir el nivel.',
@@ -447,6 +447,7 @@ export const MODULOS_AYUDA = [
         ],
         notas: [
           'Las cuentas de Escuela no ven las pestañas Asignaturas ni Horarios, porque son datos de Liceo.',
+          'La pestaña Períodos solo la ve el administrador.',
           'Secretaría puede consultar y exportar, pero no crear, editar ni eliminar.',
           'Administrador y Coordinador Académico pueden gestionar los registros.',
           'Los listados muestran el nivel de tu cuenta; el Administrador puede elegir Escuela o Liceo.',
@@ -492,6 +493,7 @@ export const MODULOS_AYUDA = [
           'Un estudiante pertenece al nivel de su sección.',
           'Un estudiante puede tener un representante o ninguno.',
           'Al eliminar un estudiante se da de baja lógica: deja de aparecer en listados, pases y reportes nuevos, pero su historial se conserva.',
+          'Tras cerrar Escuela, los egresados de 6.º Grado se eliminan del sistema; si un egresado pasa a Liceo, debe registrarse de nuevo como estudiante.',
         ],
       },
       {
@@ -625,7 +627,28 @@ export const MODULOS_AYUDA = [
         notas: [
           'La búsqueda por texto no se incluye en el PDF: se exporta el listado del nivel y período elegidos.',
           'Si eres administrador y no hay un nivel seleccionado, el botón de exportar permanece deshabilitado.',
+          'Antes de cerrar el año conviene descargar la nómina del grado terminal, porque el cierre no genera PDFs y los egresados de Escuela salen del sistema.',
           'La generación y descarga del PDF queda registrada en Auditoría.',
+        ],
+      },
+      {
+        id: 'gestion-periodos',
+        titulo: 'Gestionar períodos lectivos',
+        roles: ['ADMINISTRADOR'],
+        resumen:
+          'Permite crear períodos y activar el período en curso de cada nivel.',
+        pasos: [
+          'Entra a «Gestión Académica» y abre la pestaña «Períodos».',
+          'Revisa la tabla: año lectivo, nivel y estado (Activo, Cerrado o Inactivo).',
+          'Para crear un período, pulsa «Nuevo período», indica el año, el nivel y si debe quedar activo, y guarda.',
+          'Para cambiar el período en curso de un nivel, pulsa «Activar» en un período inactivo y confirma la acción.',
+        ],
+        notas: [
+          'Solo el administrador puede ver y usar esta pestaña.',
+          'Al activar un período se desactiva el período activo actual del mismo nivel.',
+          'Un período cerrado no se puede activar, y el año de un período no se edita desde aquí.',
+          'Cerrar un período se hace desde «Promoción Escolar», no desde esta pestaña.',
+          'Si activas otro período, el anterior deja de poder cerrarse desde Promoción.',
         ],
       },
     ],
@@ -650,7 +673,7 @@ export const MODULOS_AYUDA = [
         ],
         notas: [
           'El cierre es definitivo: no se puede deshacer desde la interfaz.',
-          'El cierre no genera PDFs; los listados se descargan desde Gestión Académica.',
+          'El cierre no genera PDFs; descarga las nóminas que necesites desde Gestión Académica antes de cerrar.',
           'El botón de cierre se bloquea cuando el período ya fue cerrado para evitar un doble cierre.',
         ],
       },
@@ -659,17 +682,19 @@ export const MODULOS_AYUDA = [
         titulo: 'Cerrar el año de Escuela',
         niveles: ['ESCUELA'],
         resumen:
-          'El cierre de Escuela promueve 6.º Grado a 1.er Año de Liceo y egresa a quien corresponda.',
+          'El cierre de Escuela promueve a los estudiantes al siguiente grado y egresa a 6.º Grado.',
         pasos: [
-          'En la tarjeta «Escuela», pulsa «Cerrar año».',
-          'Revisa el período que cierra y el nuevo período que se activará.',
-          'Si hay estudiantes que deben repetir 6.º Grado, búscalos y márcalos en «Repitientes (opcional)».',
+          'En la tarjeta «Escuela», pulsa «Revisar y cerrar año».',
+          'Revisa el resumen por grado: cuántos estudiantes hay en cada grado y qué pasará con ellos (promueven, egresan o egresan y se eliminan).',
+          'Si hay estudiantes que deben repetir, selecciona el grado y márcalos en «Repitientes (opcional)». Puedes marcar repitientes en cualquier grado.',
           'Escribe el año del período que vas a cerrar para confirmar.',
           'Pulsa «Confirmar cierre» y espera el resumen.',
         ],
         notas: [
-          'Los repitientes no se promueven ni egresan: repiten el mismo grado.',
-          'Al finalizar verás cuántos estudiantes fueron promovidos, egresados y retenidos, y cuántas secciones y asignaturas se crearon.',
+          'Los estudiantes de 1.º a 5.º Grado promueven al siguiente grado. Los repitientes conservan su grado en el nuevo período.',
+          'Los no marcados de 6.º Grado egresan y se eliminan del sistema. No pasan automáticamente a Liceo: si continúan estudios, deben registrarse manualmente en Gestión Académica.',
+          'Antes de cerrar, descarga la nómina de 6.º Grado si la necesitas; el cierre no genera PDFs y los egresados salen del sistema.',
+          'Al finalizar verás cuántos estudiantes fueron promovidos, egresados y retenidos, y cuántas secciones se crearon.',
           'Si otra persona cerró el período primero, el sistema avisa; recarga la página antes de intentar de nuevo.',
         ],
       },
@@ -678,16 +703,17 @@ export const MODULOS_AYUDA = [
         titulo: 'Cerrar el año de Liceo',
         niveles: ['LICEO'],
         resumen:
-          'El cierre de Liceo promueve al resto de los años y egresa a 5.º Año.',
+          'El cierre de Liceo promueve a los estudiantes al siguiente año y egresa a 5.º Año.',
         pasos: [
-          'En la tarjeta «Liceo», pulsa «Cerrar año».',
-          'Revisa el período que cierra y el nuevo período que se activará.',
-          'Si hay estudiantes que deben repetir 5.º Año, búscalos y márcalos en «Repitientes (opcional)».',
+          'En la tarjeta «Liceo», pulsa «Revisar y cerrar año».',
+          'Revisa el resumen por grado: cuántos estudiantes hay en cada año y qué pasará con ellos (promueven o egresan).',
+          'Si hay estudiantes que deben repetir, selecciona el grado y márcalos en «Repitientes (opcional)». Puedes marcar repitientes en cualquier grado.',
           'Escribe el año del período que vas a cerrar para confirmar.',
           'Pulsa «Confirmar cierre» y espera el resumen.',
         ],
         notas: [
-          'Los repitientes de 5.º Año no egresan: repiten el mismo grado.',
+          'Los estudiantes de 1.º a 4.º Año promueven al siguiente año. Los repitientes conservan su grado en el nuevo período.',
+          'Los no marcados de 5.º Año egresan.',
           'El resumen muestra promovidos, egresados, retenidos, secciones y asignaturas creadas.',
           'Al igual que en Escuela, el cierre es definitivo y no se puede repetir.',
         ],
@@ -696,17 +722,18 @@ export const MODULOS_AYUDA = [
         id: 'promocion-repitientes',
         titulo: 'Marcar estudiantes repitientes',
         resumen:
-          'Antes de confirmar el cierre puedes indicar quiénes repetirán el grado terminal.',
+          'Antes de confirmar el cierre puedes indicar quiénes repetirán su grado.',
         pasos: [
-          'Al abrir la ventana de cierre, usa el buscador para encontrar al estudiante por nombre, cédula o sección.',
-          'Marca la casilla de cada estudiante que debe repetir el grado terminal.',
-          'El contador muestra cuántos estudiantes llevas seleccionados.',
+          'Al abrir la ventana de cierre, ve a «Repitientes (opcional)» y selecciona primero el grado que quieres revisar.',
+          'El sistema carga los estudiantes activos de ese grado. Usa el buscador para encontrar por nombre, cédula o sección.',
+          'Marca la casilla de cada estudiante que debe repetir el grado.',
+          'Revisa el resumen de repitientes marcados por grado debajo de la lista.',
           'Si te equivocaste, pulsa «Limpiar» para desmarcar a todos.',
         ],
         notas: [
-          'Solo aparecen estudiantes activos del grado terminal: 6.º Grado en Escuela y 5.º Año en Liceo.',
+          'Puedes marcar repitientes en cualquier grado, no solo en el grado terminal.',
           'Al repetir, el sistema asigna una sección disponible: la misma letra si existe o la que tenga menos estudiantes.',
-          'Los repitientes no se cuentan como promovidos ni como egresados.',
+          'Los repitientes no se cuentan como promovidos ni como egresados. Los no marcados del grado terminal siguen la regla de egreso del nivel.',
         ],
       },
       {
@@ -715,10 +742,11 @@ export const MODULOS_AYUDA = [
         resumen:
           'El cierre solo se ejecuta cuando escribes el año correcto y confirmas.',
         pasos: [
+          'Revisa el resumen por grado y los repitientes marcados antes de confirmar.',
           'Escribe el año del período que se cierra en el campo de confirmación.',
           'El botón «Confirmar cierre» se habilita cuando el año coincide.',
           'Pulsa el botón y espera a que termine el proceso.',
-          'Revisa el resumen: estudiantes promovidos, egresados, repitientes retenidos, secciones y asignaturas creadas.',
+          'Revisa el resumen: estudiantes promovidos, egresados, repitientes retenidos, secciones y asignaturas creadas. En Escuela, recuerda que los egresados de 6.º Grado se eliminaron del sistema y deben registrarse de nuevo si pasan a Liceo.',
           'Si aparecen advertencias, léelas antes de continuar con otras tareas.',
         ],
         notas: [

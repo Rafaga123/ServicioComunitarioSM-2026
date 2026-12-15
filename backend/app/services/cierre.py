@@ -1,10 +1,10 @@
-"""Servicios para cerrar el año lectivo de un nivel de forma independiente.
+﻿"""Servicios para cerrar el año lectivo de un nivel de forma independiente.
 
 El cierre no genera PDFs: los listados se piden bajo demanda. En una sola
 transacción se crean/reutilizan las secciones del periodo siguiente, se
 traspasan los estudiantes y se marca el periodo como cerrado. El cierre de
-Escuela crea las secciones de 1er Año en Liceo y promueve a los alumnos de
-6to Grado; el cierre de Liceo marca el egreso de 5to Año.
+Escuela da de baja lógica a los egresados del grado terminal; el cierre de
+Liceo marca el egreso de 5to Año.
 """
 
 from fastapi import HTTPException
@@ -22,10 +22,6 @@ from app.models.enums import ModuloAuditoria, NivelEducativo
 from app.models.schemas import PeticionCierreAnio
 from app.utils.auditoria import registrar_auditoria
 from app.utils.fechas import ahora_caracas
-
-GRADOS_PROMOVIDOS_MAX = 11  # 5to Año, último grado del liceo; egresa
-GRADO_INICIO_LICEO = 7  # 1er Año, destino de 6to Grado
-GRADO_FIN_ESCUELA = 6
 
 
 def _validar_periodo_lectivo(
@@ -74,7 +70,7 @@ def _obtener_o_crear_periodo_siguiente(
     )
 
   # No se exige que esté vacío: el cierre del otro nivel pudo crear secciones
-  # anticipadamente (por ejemplo, 1er Año desde el cierre de Escuela).
+  # anticipadamente.
   return periodo
 
 
@@ -83,6 +79,22 @@ def _grados_por_numero(session: Session) -> dict[int, Grados]:
     grado.numero: grado
     for grado in session.exec(select(Grados).where(Grados.fecha_eliminacion.is_(None)))
   }
+
+
+def _grado_terminal_numero(session: Session, nivel: NivelEducativo) -> int:
+  """Devuelve el número máximo de grado activo para el nivel."""
+  numero = session.exec(
+    select(func.max(Grados.numero)).where(
+      Grados.nivel == nivel,
+      Grados.fecha_eliminacion.is_(None),
+    )
+  ).one()
+  if numero is None:
+    raise HTTPException(
+      status_code=400,
+      detail=f"No hay grados configurados para el nivel {nivel.value}",
+    )
+  return int(numero)
 
 
 def _estudiantes_activos_periodo(
@@ -184,15 +196,14 @@ def _crear_secciones_nuevas(
   anio_actual: int,
   anio_siguiente: int,
   ids_retenidos: set[int] | None = None,
-) -> tuple[dict[tuple[int, str], Secciones], int, list[str]]:
+) -> tuple[dict[tuple[int, str], Secciones], int, list[str], int]:
   """Prepara las secciones del año siguiente, reutilizando las que ya existan.
 
-  Devuelve el mapa (grado, letra) → sección y cuántas se crearon. En Escuela
-  también se crean/reutilizan las secciones de 1er Año de Liceo. Solo se crean
-  los destinos requeridos por el cierre (promociones, retenciones o cruces a
-  otro nivel); nunca se crean secciones de mismo grado sin motivo.
+  Devuelve el mapa (grado, letra) -> sección, cuántas se crearon, advertencias
+  y el número del grado terminal. No crea secciones en otro nivel.
   """
   grados = _grados_por_numero(session)
+  terminal = _grado_terminal_numero(session, nivel)
   ids_retenidos = set(ids_retenidos or set())
 
   destinos: set[tuple[int, str]] = set()
@@ -208,12 +219,10 @@ def _crear_secciones_nuevas(
       if seccion.letra not in retenidos_por_grado[grado.numero]:
         retenidos_por_grado[grado.numero].append(seccion.letra)
       continue
-    if grado.numero == GRADOS_PROMOVIDOS_MAX:  # 5to Año -> egreso
+    if grado.numero == terminal:
+      # El grado terminal egresa (Escuela: baja lógica; Liceo: fecha_egreso).
       continue
     destino_numero = grado.numero + 1
-    if nivel == NivelEducativo.escuela and grado.numero == GRADO_FIN_ESCUELA:
-      # 6to Grado → 1er Año en Liceo, con el mismo año lectivo destino.
-      destino_numero = GRADO_INICIO_LICEO
     destinos.add((destino_numero, seccion.letra))
 
   # Los retenidos se resuelven después de las promociones: así se conoce qué
@@ -239,28 +248,6 @@ def _crear_secciones_nuevas(
       detail=(f"No existe el grado destino {faltantes[0]} en el catálogo de grados"),
     )
 
-  if nivel == NivelEducativo.escuela and any(
-    numero == GRADO_INICIO_LICEO for numero, _ in destinos
-  ):
-    # Asegura el periodo de Liceo aunque ese nivel cierre después.
-    periodo_liceo = session.exec(
-      select(PeriodosLectivos).where(
-        PeriodosLectivos.anio == anio_siguiente,
-        PeriodosLectivos.nivel == NivelEducativo.liceo,
-        PeriodosLectivos.fecha_eliminacion.is_(None),
-      )
-    ).first()
-    if periodo_liceo is None:
-      session.add(
-        PeriodosLectivos(
-          anio=anio_siguiente,
-          nivel=NivelEducativo.liceo,
-          activo=False,
-          cerrado=False,
-        )
-      )
-      session.flush()
-
   creadas: dict[tuple[int, str], Secciones] = {}
   total_creadas = 0
   advertencias: list[str] = []
@@ -279,7 +266,7 @@ def _crear_secciones_nuevas(
         f"no tenía secciones en {anio_actual}."
       )
 
-  return creadas, total_creadas, advertencias
+  return creadas, total_creadas, advertencias, terminal
 
 
 def _secciones_originales(session: Session, anio: int, numero: int) -> list[Secciones]:
@@ -370,6 +357,7 @@ def _traspasar_estudiantes(
   nivel: NivelEducativo,
   anio_actual: int,
   secciones_nuevas: dict[tuple[int, str], Secciones],
+  terminal: int,
   ids_retenidos: set[int] | None = None,
 ) -> tuple[int, int, int, int]:
   """Promueve a los alumnos activos; devuelve (promovidos, egresados, cruzados, retenidos)."""
@@ -389,22 +377,26 @@ def _traspasar_estudiantes(
 
     seccion = estudiante.seccion
     grado = seccion.grado
-    if grado.numero == GRADOS_PROMOVIDOS_MAX:  # 5to Año -> egreso
-      estudiante.fecha_egreso = ahora_caracas()
+    if grado.numero == terminal:
+      ahora = ahora_caracas()
+      if nivel == NivelEducativo.escuela:
+        # Egresado de Escuela: baja lógica para liberar la cédula y permitir
+        # reinscripción manual en Liceo.
+        estudiante.fecha_egreso = ahora
+        estudiante.fecha_eliminacion = ahora
+      else:
+        # Egresado de Liceo: conserva la ficha como egresado.
+        estudiante.fecha_egreso = ahora
       egresados += 1
       continue
 
     destino_numero = grado.numero + 1
-    if nivel == NivelEducativo.escuela and grado.numero == GRADO_FIN_ESCUELA:
-      destino_numero = GRADO_INICIO_LICEO
     nueva_seccion = secciones_nuevas.get((destino_numero, seccion.letra))
     if nueva_seccion is None:
       raise HTTPException(
         status_code=500,
         detail="No se encontró la sección destino para promover un estudiante",
       )
-    if nueva_seccion.grado.nivel != nivel:
-      cruzados += 1
     estudiante.id_seccion = nueva_seccion.id
     promovidos += 1
 
@@ -457,11 +449,13 @@ def cerrar_anio(
   try:
     _validar_estudiantes_retenidos(session, ids_retenidos, pa.anio, nivel)
     ps = _obtener_o_crear_periodo_siguiente(session, nivel, anio_siguiente)
-    secciones_nuevas, secciones_creadas, advertencias = _crear_secciones_nuevas(
-      session, nivel, pa.anio, ps.anio, ids_retenidos
+    secciones_nuevas, secciones_creadas, advertencias, terminal = (
+      _crear_secciones_nuevas(
+        session, nivel, pa.anio, ps.anio, ids_retenidos
+      )
     )
     promovidos, egresados, cruzados, retenidos = _traspasar_estudiantes(
-      session, nivel, pa.anio, secciones_nuevas, ids_retenidos
+      session, nivel, pa.anio, secciones_nuevas, terminal, ids_retenidos
     )
     asignaturas_creadas = (
       _clonar_asignaturas(session, pa.anio, ps.anio)
@@ -489,7 +483,7 @@ def cerrar_anio(
       ModuloAuditoria.cierre_anio,
       "CIERRE AÑO",
       f"Se cerró el periodo {nivel.value} {pa.anio} y se activó {ps.anio}. "
-      f"Estudiantes retenidos: {retenidos}.",
+      f"Promovidos: {promovidos}. Egresados: {egresados}. Retenidos: {retenidos}.",
     )
 
     session.flush()
